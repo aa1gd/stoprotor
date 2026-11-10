@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Build outputs (SST element library)
+build/
+*.o
+*.so
+*.dylib
+
+# Simulation outputs: commit summaries/plots, not raw dumps
+results/**/raw/
+*.jsonl
+*.trace.json
+!viz/scenarios/**/*.trace.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
