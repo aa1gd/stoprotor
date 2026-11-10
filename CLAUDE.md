@@ -80,6 +80,28 @@ rather than silently doing something different.
   `python3 -m venv .venv`, and `pip install` only inside it.
 - Line endings: `.gitattributes` forces LF. Don't commit CRLF shell scripts.
 
+## Resource limits and test sizing (both partners use laptops)
+
+On 2026-11-10, a `make -j16` compile of SST-elements ran Godwin's 16 GB laptop out of
+memory and crashed GNOME.
+
+- **Start every feature with the smallest case** that exercises it, so it runs in seconds
+  and can be stepped through in the visualizer:
+  - RotorNet: 4–8 racks.
+  - Opera: 8 racks and 4 switches, the paper's Fig 5 example.
+
+  Scale up gradually, for example 8 → 16 → 108 racks. Check runtime and peak memory
+  (`/usr/bin/time -v`) at each size before moving to the next.
+- **Ask before** starting any run that is expected to take more than about 10 minutes or
+  use more than about 4 GB. This includes full-scale 648-host Opera, 256-rack RotorNet,
+  and SST-elements builds. Run those in the background, and never more than one heavy job
+  at a time.
+- The wrappers cap each container at `STOPROTOR_MEM` (default `8g`), and image builds
+  limit `make` parallelism to about one job per 2 GB of free RAM (`BUILD_JOBS`). Don't
+  bypass either, and never use bare `make -j$(nproc)`.
+- Keep SST thread counts (`sst -n`) low, at 4 or fewer, unless the memory per thread is
+  known.
+
 ## Code conventions
 
 - **SST element library:** `sst/rotorsim/` (C++17), registered as `rotorsim`.
