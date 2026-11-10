@@ -23,3 +23,36 @@ Format:
   papers and proposal into `docs/papers/`.
 - **Evidence:** n/a (documentation only).
 - **Follow-ups:** Partner to review plan; next step is P0.2 (container image with SST 16.0.0).
+
+## 2026-11-10 — P0.2 Container image with SST
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase0/0.2-container`
+- **Done:**
+  - `docker/Dockerfile`:
+    - Ubuntu 24.04 with SST-core 16.0.0 built from the release tarball. The SHA-256 is
+      pinned and MPI is disabled.
+    - Optional SST-elements 16.0.0 via `BUILD_SST_ELEMENTS=1`.
+    - Runs as non-root user `dev`, replacing Ubuntu's default UID-1000 user.
+  - Wrappers `scripts/dev.sh` (Podman/Docker on Linux) and `scripts/dev.ps1` (Windows),
+    with `build | shell | test | run <cmd>`. There's no compose, because none is
+    installed on Fedora (D4).
+  - Smoke test `tests/smoke/`: a two-component `smoketest` element library that
+    ping-pongs `StringEvent`s over a 10 ns link. Run it with `tests/run_all.sh`.
+- **Evidence:**
+  - `scripts/dev.sh test` on Fedora 45 / Podman 6.1.3 (rootless, SELinux enforcing):
+    - prints `SST-Core Version (16.0.0)`;
+    - each pinger receives 5/5 messages and the simulation ends at exactly 100 ns;
+    - `ALL TESTS PASSED`.
+  - Build outputs on the host are owned by UID 1000, not root.
+  - The image is 1.17 GB.
+  - `dev.ps1` was exercised under PowerShell 7 in a container with a stub engine:
+    argument passthrough (`sst -n 4 ...`), `build -WithElements`, `test`, `help`, and the
+    usage error all behave correctly. It has not yet been run on real Windows.
+- **Findings:**
+  - `sst-register` fails in a fresh container because no config file is writable. We use
+    the stateless `sst --add-lib-path=<dir>` instead.
+  - SST 16 renamed `Clock::Handler2` back to `Clock::Handler`, and `Handler2` is
+    deprecated until SST 17.
+- **Follow-ups:**
+  - Isabel to run `.\scripts\dev.ps1 build` and `test` on Windows 11.
+  - Next step is P0.3 (opera-sim reference simulator).

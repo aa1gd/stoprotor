@@ -17,7 +17,7 @@
 
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
-| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ☐ |
+| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ◐ 0.1–0.2 done |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
@@ -83,9 +83,8 @@ These choices hold across phases. Changing one needs a note in `docs/decisions.m
 ### Proposed repository layout
 
 ```
-compose.yaml                 # services: sim (SST + tools), viz (static web server)
 docker/Dockerfile            # Ubuntu 24.04 + SST-core 16.0.0 (+elements opt.) + opera-sim + Python
-scripts/dev.sh, dev.ps1      # thin wrappers: build | shell | test | run <exp> | viz
+scripts/dev.sh, dev.ps1      # wrappers around podman/docker run: build | shell | test | run <cmd>
 sst/rotorsim/                # C++ SST element library (components, events, Makefile)
 configs/                     # SST Python configs: rotornet/, opera/, stoprotor/
 tools/rotortools/            # Python package: topology/schedule gen, workloads, trace merge, analysis
@@ -136,27 +135,30 @@ docs/papers/                 # the PDFs
 
 ## Phase 0 — Infrastructure
 
-### ☐ 0.1 Repo scaffolding and collaboration conventions
+### ☑ 0.1 Repo scaffolding and collaboration conventions
 - **Deliverables:** `PLAN.md`, `CLAUDE.md`, `README.md`, `.gitignore`,
   `.gitattributes` (LF line endings so Windows checkouts don't break shell scripts),
   `docs/progress-log.md`, `docs/decisions.md`, `docs/deviations.md`,
   and the papers in `docs/papers/`.
 - **Accept when:** the files are merged into `main` and the partner can read the plan on GitHub.
 
-### ☐ 0.2 Container image with SST
+### ☑ 0.2 Container image with SST
 - **Deliverables:** `docker/Dockerfile` with these contents: Ubuntu 24.04, a build of
   **sst-core v16.0.0** from source (pinned tag), and optionally `sst-elements` v16.0.0
-  behind a build arg, defaulting to off to keep builds short. Also `compose.yaml` and
-  `scripts/dev.sh` / `scripts/dev.ps1`.
+  behind a build arg, defaulting to off to keep builds short. Also `scripts/dev.sh` /
+  `scripts/dev.ps1`, which wrap `podman run` / `docker run` (no compose; see D4).
   - Bind-mount the repo at `/work`, using the `:z` volume option so that SELinux on
-    Fedora allows access. Docker Desktop ignores the option.
+    Fedora allows access. `dev.sh` adds it only when SELinux is on.
   - Run as a non-root user that matches the host UID on Linux, so Podman/Docker don't
     leave root-owned files behind.
-  - The commands must work with **both** `podman compose` (Fedora) and `docker compose`
+  - The commands must work with **both** rootless Podman (Fedora) and Docker Desktop
     (Windows).
 - **Accept when:** `sst --version` prints 16.0.0 inside the container on Fedora/Podman
-  **and** a trivial "hello" custom element builds, registers, and runs. Ask the partner
-  to confirm on Windows 11 and record the result in the progress log.
+  **and** a trivial "hello" custom element builds, loads, and runs (`scripts/dev.sh test`).
+  Elements are loaded with `sst --add-lib-path`, not `sst-register`.
+- ☐ **Follow-up (Isabel):** on Windows 11 with Docker Desktop, run `.\scripts\dev.ps1 build`
+  and `.\scripts\dev.ps1 test`, then record the result in the progress log. This doesn't
+  block P0.3.
 
 ### ☐ 0.3 Reference simulator (opera-sim / htsim) in the container
 - **Deliverables:** the Dockerfile clones opera-sim at the pinned commit and builds
@@ -256,7 +258,7 @@ docs/papers/                 # the PDFs
 
 ### ☐ 2.1 Step-through visualizer app
 - **Tech:** a static HTML, JS, and SVG app in `viz/`. It has no build step and no CDN;
-  any library is vendored into the repo. It is served by the `viz` compose service at
+  any library is vendored into the repo. It is served by a `dev.sh viz` / `dev.ps1 viz` command at
   `http://localhost:8080`, and it can also open a trace through a file picker, which
   works from `file://` without a server.
 - **Features:**

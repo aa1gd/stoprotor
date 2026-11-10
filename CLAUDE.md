@@ -52,14 +52,22 @@ rather than silently doing something different.
 
 ## Container workflow (all simulation, Python, and tests run here)
 
-- Godwin runs Fedora 45 with **Podman** (Docker isn't installed). Use `podman compose`.
-  Bind mounts need the `:z` SELinux option, which `compose.yaml` sets.
-- Isabel runs Windows 11 with **Docker Desktop**. Use `docker compose`, or
-  `scripts/dev.ps1`.
-- Wrappers, once Phase 0.2 exists: `scripts/dev.sh build | shell | test | run <experiment> | viz`,
-  with a PowerShell equivalent in `scripts/dev.ps1`.
+- **Always go through the wrappers.** They call `podman run` / `docker run` directly; no
+  compose tool is needed (see `docs/decisions.md` D4).
+  - Linux: `scripts/dev.sh build | shell | test | run <cmd> [args...]`
+  - Windows: `.\scripts\dev.ps1` with the same subcommands.
+  - Example: `scripts/dev.sh run sst --version`.
+- Godwin runs Fedora 45 with rootless **Podman** (Docker isn't installed), with SELinux
+  enforcing. `dev.sh` adds `--userns=keep-id` and the `:z` mount label.
+- Isabel runs Windows 11 with **Docker Desktop** and uses `scripts\dev.ps1`.
+- Inside the container the repo is at `/work`, and you run as user `dev`. SST is in
+  `/opt/sst` (on `PATH`). Load our element libraries with
+  `sst --add-lib-path=<build dir> <config.py>`. Don't use `sst-register`: it edits a
+  config file that disappears with the container.
 - Keep the two wrappers in sync. Any command documented for Linux must also work on
-  Windows.
+  Windows. `dev.ps1` must stay ASCII-only and must not use a `param()` block, so that
+  arguments like `-n 4` pass through to the container.
+- The Dockerfile pins versions and SHA-256 checksums. To upgrade SST, update both.
 - Never require host-side tools beyond Podman/Docker, git, and a browser. If host-side
   Python is ever needed, use a virtualenv at `.venv/`. Ask before creating it with
   `python3 -m venv .venv`, and `pip install` only inside it.
