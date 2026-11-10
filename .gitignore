@@ -22,3 +22,6 @@ results/**/raw/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Downloaded reference data (re-fetched by scripts)
+.cache/
