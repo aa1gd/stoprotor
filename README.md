@@ -11,6 +11,34 @@ Opera's always-available multi-hop expander paths. See the [proposal](docs/paper
 - **Progress log:** [`docs/progress-log.md`](docs/progress-log.md)
 - **Working conventions (for humans and Claude):** [`CLAUDE.md`](CLAUDE.md)
 
+## Setup
+
 Everything (SST simulator, reference simulator, analysis, visualizer) runs in a container so it
-works identically on Linux (Podman/Docker) and Windows 11 (Docker Desktop). Setup instructions
-will land here with Phase 0.2.
+works identically on Linux and Windows. The only host requirements are **git** and **Podman or
+Docker**: no compose plugin, no local compilers, no local Python.
+
+### Linux (Fedora: rootless Podman)
+```bash
+scripts/dev.sh build          # first build compiles SST-core 16.0.0 (~5-10 min)
+scripts/dev.sh test           # smoke test: SST version + build/run a custom element
+scripts/dev.sh shell          # interactive shell; the repo is mounted at /work
+scripts/dev.sh run sst --version
+```
+`dev.sh` prefers Podman, falls back to Docker, and handles SELinux labels (`:z`) and UID mapping
+(`--userns=keep-id`) so files you create in the container stay owned by you.
+
+### Windows 11 (Docker Desktop)
+Start Docker Desktop, then in PowerShell from the repo root:
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # once per terminal, if scripts are blocked
+.\scripts\dev.ps1 build
+.\scripts\dev.ps1 test
+.\scripts\dev.ps1 shell
+.\scripts\dev.ps1 run sst --version
+```
+Tip: for faster compiles, clone the repo inside the WSL2 filesystem (e.g. `\\wsl$\Ubuntu\home\...`)
+and use `scripts/dev.sh` from a WSL shell; bind mounts from `C:\` are slower.
+
+### Optional: SST-elements
+`scripts/dev.sh build --with-elements` (or `.\scripts\dev.ps1 build -WithElements`) also builds
+SST-elements 16.0.0 (merlin, etc.). Our own simulator does not need it, and it adds a long compile.

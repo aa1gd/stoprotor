@@ -14,3 +14,14 @@ by cross-validating our SST Opera against opera-sim Opera (PLAN step 3.5).
 ## D3 (2026-11-10) — Static, build-free web visualizer driven by a trace file
 Runs in any browser on Fedora and Windows without installing toolchains, and decouples visualization
 from the simulator (works for RotorNet, Opera, and StopRotor traces alike).
+
+## D4 (2026-11-10) — Wrapper scripts call `podman run` / `docker run` directly; no compose
+Neither `podman-compose` nor `docker-compose` is installed on Godwin's Fedora machine, and Podman
+needs flags Docker rejects (`--userns=keep-id`). `scripts/dev.sh` (Linux) and `scripts/dev.ps1`
+(Windows) detect the engine and add the right flags, so the only host requirement is Podman or
+Docker. Supersedes the `compose.yaml` mentioned in the original plan.
+
+## D5 (2026-11-10) — SST-core built without MPI; SST-elements optional
+All runs are single-machine, where SST's thread parallelism (`sst -n <threads>`) suffices. Dropping
+MPI keeps the image small and avoids `mpirun` inside containers. SST-elements (merlin etc.) is not
+needed by our own `rotorsim` library, so it is behind `BUILD_SST_ELEMENTS=1` to keep default builds fast.

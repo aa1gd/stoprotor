@@ -43,8 +43,15 @@ finishes.
      - how to reproduce (exact commands);
      - deviations;
      - anything the partner should review closely.
-   - **A human merges the PR.** Don't merge your own PRs unless asked to. If the next
-     step depends on an unmerged PR, ask before stacking a branch on it.
+   - **Merge the PR yourself** with `gh pr merge <n> --merge --delete-branch` once every
+     acceptance criterion is met and the tests pass. Then `git switch main && git pull`.
+     The PR stays as the labeled record for the partner.
+   - **Don't merge, and ask instead,** when:
+     - an acceptance criterion needs a human to check something (for example, testing on
+       Windows, or signing off on a visualizer);
+     - the PR changes `PLAN.md` scope;
+     - tests fail.
+     Leave the PR open and say what's needed.
 7. **Stop and report.** Tell the user what was done, link the PR, and name the next step.
 
 If a step turns out to be wrong or too big, propose a change to `PLAN.md` in the PR
@@ -52,18 +59,48 @@ rather than silently doing something different.
 
 ## Container workflow (all simulation, Python, and tests run here)
 
-- Godwin runs Fedora 45 with **Podman** (Docker isn't installed). Use `podman compose`.
-  Bind mounts need the `:z` SELinux option, which `compose.yaml` sets.
-- Isabel runs Windows 11 with **Docker Desktop**. Use `docker compose`, or
-  `scripts/dev.ps1`.
-- Wrappers, once Phase 0.2 exists: `scripts/dev.sh build | shell | test | run <experiment> | viz`,
-  with a PowerShell equivalent in `scripts/dev.ps1`.
+- **Always go through the wrappers.** They call `podman run` / `docker run` directly; no
+  compose tool is needed (see `docs/decisions.md` D4).
+  - Linux: `scripts/dev.sh build | shell | test | run <cmd> [args...]`
+  - Windows: `.\scripts\dev.ps1` with the same subcommands.
+  - Example: `scripts/dev.sh run sst --version`.
+- Godwin runs Fedora 45 with rootless **Podman** (Docker isn't installed), with SELinux
+  enforcing. `dev.sh` adds `--userns=keep-id` and the `:z` mount label.
+- Isabel runs Windows 11 with **Docker Desktop** and uses `scripts\dev.ps1`.
+- Inside the container the repo is at `/work`, and you run as user `dev`. SST is in
+  `/opt/sst` (on `PATH`). Load our element libraries with
+  `sst --add-lib-path=<build dir> <config.py>`. Don't use `sst-register`: it edits a
+  config file that disappears with the container.
 - Keep the two wrappers in sync. Any command documented for Linux must also work on
-  Windows.
+  Windows. `dev.ps1` must stay ASCII-only and must not use a `param()` block, so that
+  arguments like `-n 4` pass through to the container.
+- The Dockerfile pins versions and SHA-256 checksums. To upgrade SST, update both.
 - Never require host-side tools beyond Podman/Docker, git, and a browser. If host-side
   Python is ever needed, use a virtualenv at `.venv/`. Ask before creating it with
   `python3 -m venv .venv`, and `pip install` only inside it.
 - Line endings: `.gitattributes` forces LF. Don't commit CRLF shell scripts.
+
+## Resource limits and test sizing (both partners use laptops)
+
+On 2026-11-10, a `make -j16` compile of SST-elements ran Godwin's 16 GB laptop out of
+memory and crashed GNOME.
+
+- **Start every feature with the smallest case** that exercises it, so it runs in seconds
+  and can be stepped through in the visualizer:
+  - RotorNet: 4–8 racks.
+  - Opera: 8 racks and 4 switches, the paper's Fig 5 example.
+
+  Scale up gradually, for example 8 → 16 → 108 racks. Check runtime and peak memory
+  (`/usr/bin/time -v`) at each size before moving to the next.
+- **Ask before** starting any run that is expected to take more than about 10 minutes or
+  use more than about 4 GB. This includes full-scale 648-host Opera, 256-rack RotorNet,
+  and SST-elements builds. Run those in the background, and never more than one heavy job
+  at a time.
+- The wrappers cap each container at `STOPROTOR_MEM` (default `8g`), and image builds
+  limit `make` parallelism to about one job per 2 GB of free RAM (`BUILD_JOBS`). Don't
+  bypass either, and never use bare `make -j$(nproc)`.
+- Keep SST thread counts (`sst -n`) low, at 4 or fewer, unless the memory per thread is
+  known.
 
 ## Code conventions
 
