@@ -34,7 +34,9 @@ if ($env:CONTAINER_ENGINE) {
 
 # On Windows the container runs as its built-in non-root user 'dev'; Docker Desktop
 # bind mounts do not need UID mapping or SELinux labels.
-$RunArgs = @("run", "--rm", "-v", "${Repo}:/work", "-w", "/work")
+# Memory cap so a runaway simulation/compile can't exhaust the host's RAM.
+$Mem = if ($env:STOPROTOR_MEM) { $env:STOPROTOR_MEM } else { "8g" }
+$RunArgs = @("run", "--rm", "--memory=$Mem", "-v", "${Repo}:/work", "-w", "/work")
 if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
     $RunArgs += "-it"
 }
@@ -46,7 +48,7 @@ function Invoke-Engine([string[]] $EngineArgs) {
 
 switch ($Command) {
     "build" {
-        $BuildArgs = @("build")
+        $BuildArgs = @("build", "--memory=$Mem")
         if ($Rest -contains "-WithElements") { $BuildArgs += @("--build-arg", "BUILD_SST_ELEMENTS=1") }
         $BuildArgs += @("-t", $Image, "-f", (Join-Path $Repo "docker/Dockerfile"), (Join-Path $Repo "docker"))
         Invoke-Engine $BuildArgs

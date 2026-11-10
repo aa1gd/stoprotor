@@ -8,6 +8,7 @@
 #                                              scripts/dev.sh run sst --version
 #
 # Engine: podman if installed, else docker. Override with CONTAINER_ENGINE=docker|podman.
+# Memory cap per container: 8g by default. Override with STOPROTOR_MEM=12g.
 set -euo pipefail
 
 IMAGE="${STOPROTOR_IMAGE:-stoprotor-sim}"
@@ -29,7 +30,9 @@ if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null)" != "D
   mount_opt=":z"
 fi
 
-run_args=(--rm -v "$REPO:/work$mount_opt" -w /work)
+# Memory cap so a runaway simulation/compile can't OOM the host (16 GB laptop crashed once).
+MEM="${STOPROTOR_MEM:-8g}"
+run_args=(--rm --memory="$MEM" -v "$REPO:/work$mount_opt" -w /work)
 if [[ "$ENGINE" == podman ]]; then
   # Rootless podman: map host UID to the container user so files stay owned by you.
   run_args+=(--userns=keep-id)
@@ -45,7 +48,7 @@ case "$cmd" in
   build)
     build_args=()
     if [[ "${1:-}" == "--with-elements" ]]; then build_args+=(--build-arg BUILD_SST_ELEMENTS=1); fi
-    exec "$ENGINE" build "${build_args[@]}" -t "$IMAGE" -f "$REPO/docker/Dockerfile" "$REPO/docker"
+    exec "$ENGINE" build --memory="${STOPROTOR_MEM:-8g}" "${build_args[@]}" -t "$IMAGE" -f "$REPO/docker/Dockerfile" "$REPO/docker"
     ;;
   shell)
     exec "$ENGINE" run "${run_args[@]}" "$IMAGE" bash
