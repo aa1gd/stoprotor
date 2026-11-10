@@ -1,0 +1,450 @@
+# StopRotor — Project Plan
+
+> **This file is the source of truth for project progress.** Work through the steps
+> in order. Each step lists its deliverables and the acceptance criteria that must
+> hold before its checkbox is ticked. See `CLAUDE.md` for *how* to work a step
+> (branching, commits, PRs, container usage).
+
+**Team:** Godwin Duan (Fedora 45, Podman) · Isabel Song (Windows 11, Docker Desktop)
+**Course:** ELEN6488, Fall 2026
+**Proposal:** [`docs/papers/StopRotor_Proposal.pdf`](docs/papers/StopRotor_Proposal.pdf)
+**Papers:** [`docs/papers/RotorNet.pdf`](docs/papers/RotorNet.pdf) (SIGCOMM '17) ·
+[`docs/papers/Opera.pdf`](docs/papers/Opera.pdf) (NSDI '20)
+
+---
+
+## Progress at a glance
+
+| Phase | What | Target date | Status |
+|------:|------|-------------|--------|
+| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ☐ |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
+| 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
+| 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
+| 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
+| 6 | Presentation and paper | 12/7, 12/18 | ☐ |
+
+The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
+steps 1–2 by **11/30**, step 3 and the presentation by **12/7**, and step 4 (optional)
+plus the paper by **12/18**. The schedule is tight, so every replication phase has a
+**core** figure set (required) and a **stretch** set (do these only if ahead of schedule).
+
+---
+
+## Guiding architecture decisions
+
+These choices hold across phases. Changing one needs a note in `docs/decisions.md`.
+
+1. **One SST element library (`rotorsim`) serves all three networks.** RotorNet, Opera,
+   and StopRotor are *configurations* of the same components, selected by parameters
+   such as `schedule=rotornet|opera`, `bulk=direct|rotorlb`, `lowlat=none|expander`, and
+   `stop_policy=none|naive|multi|adaptive`. StopRotor then only adds behavior; it doesn't
+   need a rewrite. This follows the proposal's simulation framework section.
+2. **Components** (per the proposal):
+   - `rotorsim.Rack`: one combined component per rack containing host traffic
+     generation, ToR buffering (local `L` and non-local `N` queues, priority queues),
+     forwarding, RotorLB, and low-latency routing.
+   - `rotorsim.RotorSwitch`: a bufferless circuit switch. It has `N_R` ports and a
+     matching schedule, and its state is one of `ACTIVE | RECONFIGURING | STOPPED`. A
+     packet that arrives on port *i* goes out on port `matching[i]`. If the switch is not
+     `ACTIVE`, the packet is dropped and counted (a drop is a bug signal).
+   - `rotorsim.RotorController` (added in Phase 5): keeps the global rotor-state map
+     and handles stop/resume requests. Design `RotorSwitch` now so that its schedule can
+     be paused externally later, even though nothing pauses it yet.
+3. **Two fidelity modes in the same code.**
+   - *Fluid/chunk mode*: each circuit moves `rate × usable_slot_time` bytes per slot as a
+     single event. This matches RotorNet's fluid-flow and flow-level simulators and keeps
+     256-rack runs cheap.
+   - *Packet mode*: MTU packets with link rate, propagation delay, and finite queues.
+     Opera needs this for low-latency traffic and NDP.
+4. **Topologies and schedules are generated in Python** (`tools/`) and passed to the
+   SST config as files. For Opera, we also **import the authors' exact topology file**
+   (`opera-sim/topologies/dynexp_N=108_k=12_1path.txt`) so that our topology and theirs
+   are identical.
+5. **Ground truth for cross-checking:** the authors' htsim simulator,
+   [`TritonNetworking/opera-sim`](https://github.com/TritonNetworking/opera-sim) (BSD-3, commit
+   `c09861386c21b5f53cfa80e5dacbbe02483d4918`), is built inside the same container. It has
+   one directory per paper figure (Fig 1, 7, 8, 9, 10) and simulators for the 3:1 Clos and
+   the u=7 expander. **Electrical baselines (folded Clos, expander) come from opera-sim
+   runs.** We don't reimplement them in SST unless time allows.
+6. **Everything runs in a container.** That includes SST, opera-sim, Python analysis,
+   tests, and the visualizer server, so the Fedora+Podman and Windows+Docker Desktop
+   setups behave the same. No host-side Python is required. If any host-side Python is
+   ever added, it must use `.venv/` in the project root.
+7. **Every simulation can emit a trace** (`trace=1`) in the format given in
+   `docs/trace-format.md`. The visualizers consume only this trace, so they work for any
+   network mode, including StopRotor.
+8. **Results are reproducible from one command per figure:**
+   `experiments/<network>/<figure>/run.py` writes summary CSVs and PNGs to
+   `results/<network>/<figure>/`. Summaries and plots are committed. Raw outputs larger
+   than about 5 MB are not committed (they are gitignored).
+
+### Proposed repository layout
+
+```
+compose.yaml                 # services: sim (SST + tools), viz (static web server)
+docker/Dockerfile            # Ubuntu 24.04 + SST-core 16.0.0 (+elements opt.) + opera-sim + Python
+scripts/dev.sh, dev.ps1      # thin wrappers: build | shell | test | run <exp> | viz
+sst/rotorsim/                # C++ SST element library (components, events, Makefile)
+configs/                     # SST Python configs: rotornet/, opera/, stoprotor/
+tools/rotortools/            # Python package: topology/schedule gen, workloads, trace merge, analysis
+experiments/                 # one directory per reproduced figure, each with run.py + params.yaml
+results/                     # committed summaries + plots (raw outputs gitignored)
+viz/                         # static HTML/JS step-through visualizer (no build step)
+tests/                       # pytest (Python) + SST regression configs with expected outputs
+docs/                        # design notes, decisions, deviations, trace format, results reports, progress log
+docs/papers/                 # the PDFs
+```
+
+---
+
+## Reference parameters (taken from the papers; use these values exactly)
+
+### RotorNet (SIGCOMM '17)
+| Quantity | Value | Source |
+|---|---|---|
+| Matchings needed | `N_R − 1` (a 1-factorization of K_{N_R}) | §3.1, Fig 4 |
+| Matchings per switch | `N_m = ⌈(N_R − 1)/N_sw⌉` | §4.1.2 |
+| Matching fill factor | `(N_R − 1)/(N_m · N_sw)` (upper bound on throughput) | §7.2 |
+| Fig 8a | `N_R = 16`, `N_m = 4` (so `N_sw = 4`, fill = 0.9375) | Fig 8a |
+| Fig 8b/c, 9, 11, 12 | `N_R = 256`, `N_m = 8` (so `N_sw = 32`) | Figs 8b, 9, 11, 12 |
+| Fig 11 link/timing | 100 Gb/s, 20 µs reconfiguration, 90% duty cycle (so slot = 200 µs) | Fig 11 |
+| Fig 10 | k=4 fat-tree-equivalent: 16 hosts, 10 Gb/s, all-to-all cross-rack, 10 flows × 200 KB per host pair (2,240 flows total), with "fair" and "greedy" allocation | §7.4 |
+| Traffic density | Fraction of rack pairs that have a heavy (line-rate) flow. Binary demand matrix, 100 random matrices per density | §7.1.1 |
+| Delivery bound | Two-hop subflows are delivered within `N_m + 1` slots | §7.3 |
+| RotorLB worked example | Fig 5: R1 accepts 0.25 units for R3 and 0.75 units for R4 from R2 | §5.2 |
+| Baseline | Ideal packet switch (an LP for maximum throughput); ideal 3:1 fat tree = 1/3 of that | §7.1 |
+
+### Opera (NSDI '20)
+| Quantity | Value | Source |
+|---|---|---|
+| Size | 648 hosts, 108 racks, k = 12-port ToRs, 6 hosts/rack, u = 6 uplinks/circuit switches | §4, §5 |
+| Matchings | The N×N all-ones matrix is factored into N = 108 disjoint symmetric matchings. N/u = 18 matchings per switch, in random order | §3.3 |
+| Slice | ε = 90 µs (worst-case end-to-end delay) + r = 10 µs (reconfiguration) = **100 µs** | §4.1 |
+| Reconfigurations | Offset: one switch reconfigures per slice. Each switch holds a matching for 6 slices = 600 µs (98% duty cycle) | §3.1.1, §4.1 |
+| Cycle time | 108 slices = **10.8 ms** | §4.1 |
+| Links | 10 Gb/s, 1500 B MTU, 500 ns propagation per ToR-to-ToR hop | §5 |
+| Queues | 12 KB data queue + an equal-size header queue per port (NDP). Low-latency traffic has priority over bulk | §4.1, §4.2.1 |
+| Bulk/low-latency threshold | Flows **≥ 15 MB** are bulk (direct paths, RotorLB). Flows < 15 MB are low-latency (expander paths, NDP) | §5.1 |
+| Low-latency routing | Packets sent in a slice never use the circuit that reconfigures in that slice | §4.1 |
+| Bulk transport | RotorLB extended for offset reconfiguration, plus NACKs for bulk packets dropped behind priority bursts | §4.2.2 |
+| Baselines | 3:1 folded Clos (648 hosts) and u = 7 static expander (650 hosts), both with NDP; plus hybrid and non-hybrid RotorNet | §5 |
+| Workloads | Datamining, Websearch, FB Hadoop flow-size CDFs (in opera-sim `Figure1_traffic/`). Poisson arrivals. Load is relative to aggregate host-link bandwidth | §5.1 |
+
+---
+
+## Phase 0 — Infrastructure
+
+### ☐ 0.1 Repo scaffolding and collaboration conventions
+- **Deliverables:** `PLAN.md`, `CLAUDE.md`, `README.md`, `.gitignore`,
+  `.gitattributes` (LF line endings so Windows checkouts don't break shell scripts),
+  `docs/progress-log.md`, `docs/decisions.md`, `docs/deviations.md`,
+  and the papers in `docs/papers/`.
+- **Accept when:** the files are merged into `main` and the partner can read the plan on GitHub.
+
+### ☐ 0.2 Container image with SST
+- **Deliverables:** `docker/Dockerfile` with these contents: Ubuntu 24.04, a build of
+  **sst-core v16.0.0** from source (pinned tag), and optionally `sst-elements` v16.0.0
+  behind a build arg, defaulting to off to keep builds short. Also `compose.yaml` and
+  `scripts/dev.sh` / `scripts/dev.ps1`.
+  - Bind-mount the repo at `/work`, using the `:z` volume option so that SELinux on
+    Fedora allows access. Docker Desktop ignores the option.
+  - Run as a non-root user that matches the host UID on Linux, so Podman/Docker don't
+    leave root-owned files behind.
+  - The commands must work with **both** `podman compose` (Fedora) and `docker compose`
+    (Windows).
+- **Accept when:** `sst --version` prints 16.0.0 inside the container on Fedora/Podman
+  **and** a trivial "hello" custom element builds, registers, and runs. Ask the partner
+  to confirm on Windows 11 and record the result in the progress log.
+
+### ☐ 0.3 Reference simulator (opera-sim / htsim) in the container
+- **Deliverables:** the Dockerfile clones opera-sim at the pinned commit and builds
+  `src/opera`, `src/clos`, and `src/expander`. The repo targets g++-7, so add any compiler
+  flags or patches needed for a modern g++ and record them in `docs/deviations.md`.
+  Reimplement the Matlab plotting in Python, because we don't use Matlab.
+- **Accept when:** one short opera-sim Opera run and one Clos run (small load, short
+  duration) complete in the container and produce FCT output.
+
+### ☐ 0.4 Python tooling, workloads, and tests
+- **Deliverables:** the `tools/rotortools` package (installed in the image), with numpy,
+  scipy, pandas, matplotlib, networkx, and pytest. Also add a workload module that
+  loads the Datamining, Websearch, and FB Hadoop CDFs from opera-sim and samples flow
+  sizes and Poisson arrivals at a target load.
+- **Accept when:** `scripts/dev.sh test` runs pytest in the container and passes, and a
+  test confirms that the sampled flow-size CDFs match the source CDFs (KS distance < 0.01).
+
+### ☐ 0.5 (Stretch) CI and a prebuilt image
+- A GitHub Actions workflow that builds the image, runs the tests, and pushes the image
+  to GHCR, so that the partner can `pull` instead of building SST.
+
+---
+
+## Phase 1 — RotorNet in SST
+
+### ☐ 1.1 Design note and element-library skeleton
+- **Deliverables:** `docs/design/rotorsim.md`, covering components, ports, event types,
+  parameters, the fluid and packet modes, time base, statistics, and trace output. Also
+  `sst/rotorsim/` with `Rack` and `RotorSwitch` stubs that build and register.
+- **Accept when:** the design note is reviewed by a human (the PR is approved), and a
+  2-rack, 1-switch SST config runs to completion.
+
+### ☐ 1.2 RotorNet matching and schedule generator
+- **Deliverables:** `rotortools.topology.rotornet(N_R, N_sw)`, which produces `N_R − 1`
+  disjoint symmetric matchings (1-factorization, circle method) distributed over `N_sw`
+  switches, and computes the fill factor.
+- **Accept when:** pytest verifies that the matchings are perfect, symmetric, and
+  pairwise disjoint, and that their union covers every rack pair exactly once. The fill
+  factor must be 0.9375 for (16, 4) and 255/256 for (256, 32).
+
+### ☐ 1.3 Rotor switching and one-hop direct forwarding (fluid mode)
+- **Deliverables:** a `RotorSwitch` that cycles its matchings with a reconfiguration
+  gap, and a `Rack` that does one-hop direct forwarding from per-destination queues.
+- **Accept when:** with uniform all-to-all demand, the measured throughput equals
+  `fill factor × duty cycle` within 1%. With a single permutation demand, throughput
+  is about `1/(N_R−1)` of the uniform case, which is the one-hop weakness the paper
+  describes.
+
+### ☐ 1.4 RotorLB (two-hop indirection with offer and accept)
+- **Deliverables:** Algorithm 1 phases 1–3 in `Rack`: priority order (stored non-local,
+  then local direct, then new indirect), offer and accept exchange through the circuit,
+  fair-share allocation, and the accept limit that bounds delivery to `N_m + 1` slots.
+- **Accept when:**
+  - a unit test reproduces the **paper's Fig 5 worked example exactly**;
+  - delivery time never exceeds `N_m + 1` slots in randomized runs (assert plus test);
+  - byte conservation holds (injected = delivered + queued).
+
+### ☐ 1.5 Trace output for the visualizer
+- **Deliverables:** `docs/trace-format.md` (versioned JSON schema) and `trace=1` support
+  in the components (per-component JSONL output, merged into a slot-indexed
+  `trace.json` by `rotortools.trace`).
+- **Per-slot contents:**
+  - each rotor's state and current matching;
+  - each rack's `L`/`N` queue occupancy per destination;
+  - bytes sent on each circuit, split into direct, second-hop, and new-indirect;
+  - RotorLB offer and accept values;
+  - flow arrivals and completions.
+- **Design for later phases:** leave room for Opera slices, packet hops, and the
+  `STOPPED` rotor state.
+- **Accept when:** an 8-rack trace validates against the schema.
+
+### ☐ 1.6 RotorNet replication experiments
+- **Core:**
+  - **Fig 8a:** throughput relative to an ideal packet switch versus traffic density for
+    N_R = 16, N_m = 4. Plot one-hop, RotorLB, and the 3:1 fat tree. Compute the LP upper
+    bound with `scipy.optimize.linprog`.
+  - **Fig 9:** two-hop subflow delivery time is at most `N_m + 1` (N_R = 256, N_m = 8), as
+    a scatter versus density plus a CDF at density 0.2.
+  - **Fig 11:** per-rack buffer versus density (100 Gb/s, 20 µs, 90% duty). The peak
+    should be about 400 MB near density 0.02.
+- **Stretch:**
+  - **Fig 8b/c:** 256 racks with synthetic traffic. The commercial-trace points are
+    skipped because the traffic heatmaps aren't published as data.
+  - **Fig 12:** responsiveness, measured as convergence within 2 cycles after a
+    pattern change.
+  - **Fig 10:** FCT CDF for fair versus greedy allocation. The fat-tree curve comes from
+    opera-sim's Clos if feasible.
+- **Deliverables:** `experiments/rotornet/fig*/`, `results/rotornet/`, and
+  `docs/results/rotornet.md`, which shows the paper figure next to ours, lists the
+  quantitative differences, and explains them.
+- **Accept when:** every core figure reproduces the paper's trend and key numbers within a
+  stated tolerance, *or* the discrepancy is explained in `docs/deviations.md`.
+
+---
+
+## Phase 2 — RotorNet interactive visualizer
+
+### ☐ 2.1 Step-through visualizer app
+- **Tech:** a static HTML, JS, and SVG app in `viz/`. It has no build step and no CDN;
+  any library is vendored into the repo. It is served by the `viz` compose service at
+  `http://localhost:8080`, and it can also open a trace through a file picker, which
+  works from `file://` without a server.
+- **Features:**
+  - **Racks and rotors:** racks are placed on a circle and rotor switches drawn as
+    columns (as in RotorNet Fig 4b). Each rotor's current matching is drawn as colored
+    edges.
+  - **Time controls:** slot counter, simulation time, ⏮ ◀ ▶ ⏭, play/pause with speed
+    control, and jump-to-slot.
+  - **Rack detail:** select a rack to see its `L` and `N` queues as per-destination bars
+    (as in RotorNet Fig 5).
+  - **Traffic overlays:** animated arrows for direct, second-hop, and new-indirect bytes,
+    in three distinct colors.
+  - **RotorLB panel:** offers, accepts, and capacity for the selected connected pair.
+  - **Charts:** a timeline of aggregate throughput and total buffered bytes, plus
+    per-flow progress.
+- **Accept when:** stepping forward and back through an 8-rack trace is deterministic, and
+  the displayed numbers match `trace.json`.
+
+### ☐ 2.2 Teaching scenarios
+- **Deliverables:** `viz/scenarios/rotornet/`, with ready-made traces and a one-paragraph
+  "what to watch for" note for each:
+  1. 8 racks, uniform traffic (one-hop is optimal);
+  2. 8 racks, a single permutation (shows why RotorLB indirects);
+  3. the Fig 5 worked example, replayed slot by slot;
+  4. a single elephant flow plus background traffic (shows the delivery bound).
+- **Accept when:** a human has stepped through each scenario and signed off in the PR.
+
+### ☐ 2.3 Usage docs
+- `docs/visualizer.md` gives instructions for Fedora and Windows, explains how to
+  generate a new trace from any config, and includes screenshots.
+
+---
+
+## Phase 3 — Opera in SST
+
+### ☐ 3.1 Opera topology and slice schedule
+- **Deliverables:** `rotortools.topology.opera(N, u, seed)`. It does a random symmetric
+  factorization of the N×N all-ones matrix into N matchings, assigns N/u matchings to
+  each switch, randomizes their order, and builds the offset slice schedule. It also
+  needs an **importer for opera-sim's topology file** and per-slice expander checks.
+- **Accept when:**
+  - every slice (u − 1 active switches) is connected;
+  - every rack pair is directly connected at least once per cycle;
+  - cycle time is 10.8 ms for the 108/6 config;
+  - **Fig 4** (path-length CDF of Opera versus u = 7 expander versus 3:1 Clos) is
+    reproduced from both our topology and the imported one.
+
+### ☐ 3.2 Packet mode
+- **Deliverables:** links with 10 Gb/s rate and 500 ns delay, MTU packets, per-port
+  12 KB queues plus header queues, strict priority for low-latency over bulk, and
+  slice-aware routing tables. The tables hold, per slice, shortest paths that never use
+  the switch reconfiguring in that slice (1 path, to match `1path.txt`).
+- **Accept when:**
+  - a single low-latency packet's measured latency equals the hop count × (serialization
+    + propagation) analytic value;
+  - no packet is ever forwarded into a non-`ACTIVE` rotor.
+
+### ☐ 3.3 Low-latency transport (NDP) — highest-risk step
+- **Deliverables:** an NDP implementation in `Rack`/host logic:
+  - receiver-driven PULL pacing;
+  - packet trimming to headers when a queue is full;
+  - NACK and retransmit;
+  - a first window of 1 BDP.
+  Port the logic from opera-sim's `src/opera` NDP code to stay faithful.
+- **Fallback:** if NDP isn't stable by about 11/19, switch to a simplified
+  receiver-paced transport and record that in `docs/deviations.md`. That decision is for
+  the humans to make; flag it in the PR.
+- **Accept when:**
+  - in a static all-to-all incast test, all bytes are delivered with zero RTO-style
+    stalls;
+  - FCT for single small flows matches the analytic minimum.
+
+### ☐ 3.4 Bulk transport and flow classification
+- **Deliverables:**
+  - RotorLB extended for offset reconfiguration (per-switch slots);
+  - host-side holding of bulk data until the ToR polls during a direct slot;
+  - bulk NACK/retransmit;
+  - the 15 MB classifier as a parameter;
+  - application tagging, so the shuffle workload can force bulk.
+- **Accept when:**
+  - byte conservation holds;
+  - a lone 100 MB flow achieves at least 90% of line rate over its direct slots;
+  - the non-hybrid RotorNet mode (all traffic as bulk, simultaneous reconfiguration)
+    runs.
+
+### ☐ 3.5 Cross-validation against opera-sim
+- Run identical small configurations (the same topology file, workload seed, and
+  load) in SST and in opera-sim, and compare FCT distributions.
+- **Accept when:** median and p99 FCT agree within ~20% per flow-size bucket, or the
+  gaps are explained.
+
+### ☐ 3.6 Opera replication experiments
+- **Core:**
+  - **Fig 4:** done in 3.1.
+  - **Fig 7:** Datamining FCT versus flow size at loads of 1, 10, 25, 30, and 40% for
+    Opera. Baseline Clos and expander curves come from opera-sim.
+  - **Fig 8:** 100 KB all-to-all shuffle, throughput over time. The p99 FCT should be
+    about 60 ms for Opera versus about 223–227 ms for the baselines.
+  - **Fig 9:** Websearch FCT at loads of 1–25%. Opera should saturate at about 10%.
+- **Stretch:**
+  - **Fig 10:** mixed Websearch and shuffle traffic, throughput versus Websearch load.
+  - **Fig 11:** fault tolerance (graph analysis only, for link, ToR, and switch failures).
+  - Non-hybrid and hybrid RotorNet curves for Figs 7c and 9c.
+- **Deliverables:** `experiments/opera/fig*/`, `results/opera/`, and
+  `docs/results/opera.md`.
+- **Accept when:** the core figures match the paper's trends and headline numbers, or
+  the differences are explained.
+- **Note on runtime:** 648-host packet-level runs can take hours. Start with short
+  durations, use SST multithreading (`-n`), and record wall-clock times in the results
+  doc.
+
+---
+
+## Phase 4 — Opera interactive visualizer
+
+### ☐ 4.1 Extend the visualizer for Opera
+- **Time:** time advances by **slice** (fine-grained enough to show packets in flight),
+  and the slice/cycle position is shown.
+- **Rotors:** the reconfiguring switch in each slice is highlighted, with the expander
+  formed by the u − 1 active switches.
+- **Path tool:** pick a source and destination to show the current shortest expander
+  path, and the slice in which they will next be directly connected.
+- **Low-latency packets:** animated multi-hop paths, with NDP trims and NACKs marked.
+- **Bulk traffic:** waiting and then direct sends via RotorLB.
+- **Rack detail:** priority queues (low-latency, bulk, header).
+- **Charts:** per-flow FCT shown as flows complete, with the 15 MB classifier decision
+  displayed.
+- **Accept when:** the Phase 2 checks pass on Opera traces, and RotorNet traces still
+  render.
+
+### ☐ 4.2 Opera teaching scenarios
+1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect
+   path and the blue direct path from rack 1 to rack 8;
+2. a mix of a small flow and a large flow from the same source (indirect versus wait);
+3. a slice in which a packet's path avoids the reconfiguring switch;
+4. a short 108-rack trace.
+- **Accept when:** a human signs off.
+
+---
+
+## Phase 5 — StopRotor (outline; detail it at the start of Phase 5)
+
+> Before starting Phase 5, re-read the proposal and expand each step below into the same
+> deliverables and acceptance format. Then confirm the expanded plan with both partners.
+
+**Open design questions to settle first** (record the answers in `docs/decisions.md`):
+- **Phase after a stop.** When a stopped rotor resumes, does it continue with its next
+  matching (shifting its phase relative to the others) or skip ahead to stay in phase?
+  Opera's offset schedule assumes exactly one switch reconfigures per slice. A phase
+  shift can make two switches reconfigure at the same time, which removes expander
+  guarantees.
+- **Stop granularity.** Does one long flow stop the whole rotor (freezing all its
+  `N_R/2` circuits)? This is the proposal's "many small rotors" argument.
+- **Control latency.** How long does it take for stop/resume and the global map to
+  reach every ToR? Options are in-band through circuits, or an out-of-band control
+  network with a fixed delay. The proposal's step 1a needs this.
+- **Routing during a stop.** Low-latency routing tables are precomputed per slice. A
+  stop makes the topology history-dependent, so routes must be recomputed online, or a
+  table must be precomputed for each possible stopped-switch combination.
+
+**Steps (from the proposal):**
+- ☐ 5.1 `RotorController`: the global rotor-state map, stop/resume API, map
+  distribution to ToRs with configured latency, and the `STOPPED` state in traces and
+  the visualizer.
+- ☐ 5.2 **Proposal step 1:** naive stopping. Stop a rotor when a direct flow can't finish
+  within one slot and resume when the flow finishes. At most 1 rotor stopped at a time.
+- ☐ 5.3 **Proposal step 2:** allow any number of stopped rotors, as long as at least 3
+  keep rotating.
+- ☐ 5.4 **Proposal step 3:** when a rotor stops, re-evaluate queued traffic and use
+  direct or multi-hop paths accordingly. Raise the bulk/low-latency threshold in
+  proportion to the advertised stop duration. A stopped rotor broadcasts how long it
+  will be stopped.
+- ☐ 5.5 *(Optional)* **Proposal step 4:** anticipatory RotorLB that fills idle circuits
+  of a stopped rotor with other large flows.
+- ☐ 5.6 **Evaluation:** Datamining, Websearch, and FB Hadoop workloads at increasing
+  load. Compare StopRotor with Opera, RotorNet, 3:1 Clos, and expander on these metrics:
+  - throughput over time;
+  - FCT versus flow size;
+  - RTT of low-latency traffic;
+  - buffer occupancy;
+  - per-hop wait time.
+
+  Also make a visualizer scenario that shows a rotor stopping and resuming.
+
+---
+
+## Phase 6 — Presentation and paper
+- ☐ 6.1 Presentation (due 12/7): replication summary, StopRotor design, and results to
+  date. Include a live or recorded visualizer demo. Illustrate why many small rotors
+  beat few large ones (Isabel's point in the proposal).
+- ☐ 6.2 Paper (due 12/18), built from `docs/results/*.md` and `docs/decisions.md`.

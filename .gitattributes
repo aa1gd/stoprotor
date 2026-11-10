@@ -1,0 +1,7 @@
+# Normalize line endings so Windows (Docker Desktop) and Linux (Podman) checkouts behave the same.
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.pdf binary
+*.png binary
+*.jpg binary
