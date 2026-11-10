@@ -43,8 +43,15 @@ finishes.
      - how to reproduce (exact commands);
      - deviations;
      - anything the partner should review closely.
-   - **A human merges the PR.** Don't merge your own PRs unless asked to. If the next
-     step depends on an unmerged PR, ask before stacking a branch on it.
+   - **Merge the PR yourself** with `gh pr merge <n> --merge --delete-branch` once every
+     acceptance criterion is met and the tests pass. Then `git switch main && git pull`.
+     The PR stays as the labeled record for the partner.
+   - **Don't merge, and ask instead,** when:
+     - an acceptance criterion needs a human to check something (for example, testing on
+       Windows, or signing off on a visualizer);
+     - the PR changes `PLAN.md` scope;
+     - tests fail.
+     Leave the PR open and say what's needed.
 7. **Stop and report.** Tell the user what was done, link the PR, and name the next step.
 
 If a step turns out to be wrong or too big, propose a change to `PLAN.md` in the PR
