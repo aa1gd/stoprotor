@@ -67,3 +67,40 @@ Format:
   - The SST-elements variant (`--with-elements`) is **untested**. Nothing in the plan
     needs it. If someone tries it, keep it at 8 GB and 4 or fewer jobs.
   - Next step is P0.3 (opera-sim reference simulator).
+
+## 2026-11-10 — P0.3 Reference simulator (opera-sim / htsim)
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase0/0.3-opera-sim`
+- **Done:**
+  - The Dockerfile adds opera-sim at commit `c098613…` (sparse, blobless checkout: only
+    the source, topologies, and CDFs).
+  - It builds Opera (`htsim_ndp_dynexpTopology`), the 3:1 Clos
+    (`htsim_ndp_fatTree_3to1_k12`, `…_6to1_hybrid`), and the u=7 expander
+    (`htsim_ndp_expander`) with g++ 13.
+  - It also adds `time` to the image for `/usr/bin/time -v`.
+  - Tests:
+    - `tests/opera_sim/run.sh`: 3 tiny flows on each network; part of `tests/run_all.sh`.
+    - `tests/opera_sim/check_published.sh`: the fidelity check against the published
+      Fig 7 results.
+- **Evidence:**
+  - Tiny flows (1.5 KB, 100 KB, 20 MB) complete on all 3 networks. The 20 MB flow takes
+    16.7 ms on the Clos and the expander (line rate at 10 Gb/s) and 24.4 ms on Opera
+    (bulk waits for direct circuits).
+  - **3:1 Clos reproduces the authors' published Fig 7 1%-load FCTs exactly: 202/202
+    flows.** So the build is faithful.
+- **Findings:**
+  - **Flow files that end in a newline crash all opera-sim simulators** (undefined
+    behavior in the loader). We patched the loader to skip blank lines (deviation #3).
+  - **Opera's published FCTs match our run for only 4/12 early flows** (the others are
+    off by a few µs). The paper used a 5-path topology file hosted on Dropbox, and that
+    link now returns HTML rather than the file. We use the repo's 1-path file
+    (deviation #4).
+  - **Resources:** opera-sim Opera needs **about 1.9 GB and 87 s just to load the
+    108-rack topology**. The Clos and expander runs take less than 1 s and less than
+    20 MB.
+  - The simulators write `logout.dat` into the current directory, so run them from a
+    scratch directory.
+- **Follow-ups:**
+  - Python port of the Matlab plotting, moved to 3.6 (pending approval).
+  - Optionally ask the authors for the 5-path topology file.
+  - Next step: P0.4.

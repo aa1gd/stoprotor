@@ -17,7 +17,7 @@
 
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
-| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ◐ 0.1–0.2 done |
+| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ◐ 0.1–0.3 done |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
@@ -160,13 +160,18 @@ docs/papers/                 # the PDFs
   and `.\scripts\dev.ps1 test`, then record the result in the progress log. This doesn't
   block P0.3.
 
-### ☐ 0.3 Reference simulator (opera-sim / htsim) in the container
+### ☑ 0.3 Reference simulator (opera-sim / htsim) in the container
 - **Deliverables:** the Dockerfile clones opera-sim at the pinned commit and builds
   `src/opera`, `src/clos`, and `src/expander`. The repo targets g++-7, so add any compiler
   flags or patches needed for a modern g++ and record them in `docs/deviations.md`.
-  Reimplement the Matlab plotting in Python, because we don't use Matlab.
+  *(Moved to 3.6: reimplementing the Matlab plotting in Python. It needs P0.4's matplotlib
+  and is only used when reproducing figures.)*
 - **Accept when:** one short opera-sim Opera run and one Clos run (small load, short
   duration) complete in the container and produce FCT output.
+- **Done:** `tests/opera_sim/run.sh` passes (3 tiny flows complete on Opera, the 3:1 Clos,
+  and the u=7 expander). `tests/opera_sim/check_published.sh` shows the 3:1 Clos
+  reproducing the published Fig 7 FCTs exactly (202/202 flows). Opera matches only 4/12,
+  because of the topology file; see deviation #4.
 
 ### ☐ 0.4 Python tooling, workloads, and tests
 - **Deliverables:** the `tools/rotortools` package (installed in the image), with numpy,
@@ -364,6 +369,8 @@ docs/papers/                 # the PDFs
   - Non-hybrid and hybrid RotorNet curves for Figs 7c and 9c.
 - **Deliverables:** `experiments/opera/fig*/`, `results/opera/`, and
   `docs/results/opera.md`.
+  Also port opera-sim's Matlab post-processing and plotting (`process_FCT_and_UTIL.m`,
+  `plotter.m`) to Python, so that opera-sim baseline runs can be plotted (moved here from 0.3).
 - **Accept when:** the core figures match the paper's trends and headline numbers, or
   the differences are explained.
 - **Note on runtime:** 648-host packet-level runs can take hours. Start with short
