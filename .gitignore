@@ -25,3 +25,4 @@ Thumbs.db
 
 # Downloaded reference data (re-fetched by scripts)
 .cache/
+logout.dat
