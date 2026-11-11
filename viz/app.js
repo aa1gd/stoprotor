@@ -61,7 +61,11 @@ function legend(container, items) {
       key.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); it.onClick(); } });
     }
     const sw = document.createElement("span");
-    if (it.line) {
+    if (it.ring) {
+      sw.className = "ring";
+      sw.style.borderColor = it.color;
+      if (it.fill) sw.style.background = it.fill;
+    } else if (it.line) {
       sw.className = "line";
       sw.style.borderTopStyle = it.dash ? "dashed" : "solid";
       sw.style.borderTopColor = it.color;
@@ -104,10 +108,20 @@ function setTrace(trace, name) {
   $("fig-queued").hidden = schedOnly;
   $("kind-legend").hidden = schedOnly;
   $("focus-label").hidden = schedOnly;
+  $("net-legend").hidden = !slices;
+  if (slices) {
+    legend($("net-legend"), [
+      { color: "#c4c3bb", label: "circuit (label = rotor switch)", line: true },
+      { color: "#c98500", label: "reconfigures at end of slice; paths avoid it", line: true, dash: true },
+      { color: PATH, label: "low-latency path (label = hop: switch)", line: true },
+      { color: "#2a78d6", fill: "#ecebfb", label: "source rack", ring: true },
+      { color: PATH, fill: "#ecebfb", label: "destination rack", ring: true },
+      { color: "#5b5b57", fill: "#ecebfb", label: "relay rack", ring: true },
+    ]);
+  }
   const u = slices ? "slice" : "slot";
   $("net-hint").textContent = slices
-    ? `Gray chords = circuits up this ${u} (label = rotor switch); dashed = the switch that reconfigures at the end of the ${u}. ` +
-      `Purple = the low-latency path (click a rack: source; shift-click: destination).`
+    ? "Click a rack to make it the path source; shift-click a rack to make it the destination."
     : "Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).";
   for (const o of $("speed").options) o.textContent = `${o.value} ${u}${o.value === "1" || o.value === "0.5" ? "" : "s"}/s`;
   for (const id of ["path-src", "path-dst"]) {
