@@ -3,7 +3,11 @@
 import * as M from "./model.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
-const COLOR = { direct: "#2a78d6", second_hop: "#eb6834", indirect: "#1baf7a" };
+// Bulk keeps the validated categorical slots 1-3. Low-latency traffic is drawn in ink (not a 4th
+// hue: none passes the palette validator next to slots 1-3), headers dashed, control thin gray.
+const COLOR = { direct: "#2a78d6", second_hop: "#eb6834", indirect: "#1baf7a",
+                lowlat: "#2b2b29", header: "#2b2b29", ctrl: "#8a8a86" };
+const KIND_DASH = { header: "5 4", ctrl: "2 3" };
 const CRITICAL = "#d03b3b";   // dataviz status 'critical': always with an icon and a label
 const GOOD = "#0ca30c";       // dataviz status 'good'
 const PATH = "#6250d6";      // Opera path tool (categorical slot 7: unused by transfer kinds)
@@ -143,7 +147,8 @@ function setTrace(trace, name) {
   const u = slices ? "slice" : "slot";
   $("net-hint").textContent = conns
     ? "Click a rack to make it the path source; shift-click a rack to make it the destination." +
-      (opera ? "" : " All rotor switches reconfigure together at the end of each slot (RotorNet Fig 3).")
+      (opera ? "" : " All rotor switches reconfigure together at the end of each slot (RotorNet Fig 3).") +
+      (M.isPacket(trace) ? " Arrow width ∝ bytes; hover an arrow or a ✕ badge for flows and counts. The purple path overlay appears when traffic is hidden." : "")
     : "Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).";
   for (const o of $("speed").options) o.textContent = `${o.value} ${u}${o.value === "1" || o.value === "0.5" ? "" : "s"}/s`;
   for (const id of ["path-src", "path-dst"]) {
@@ -160,7 +165,8 @@ function setTrace(trace, name) {
   state.traffic = params.get("traffic") !== "0";
   $("traffic").checked = state.traffic;
   $("focus").checked = state.focus;
-  if (params.get("kinds")) state.kinds = new Set(params.get("kinds").split(",").filter((k) => M.KINDS.includes(k)));
+  state.kinds = new Set(M.kindsFor(trace).filter((k) => k !== "ctrl"));   // control packets: opt in
+  if (params.get("kinds")) state.kinds = new Set(params.get("kinds").split(",").filter((k) => M.kindsFor(trace).includes(k)));
   if (params.get("which") === "end") { state.which = "end"; document.querySelector('input[value="end"]').checked = true; }
   $("trace-name").textContent = name;
   $("description").textContent = trace.meta.description || "";
@@ -262,7 +268,7 @@ function applyStop(stop, button) {
   if (stop.dst !== undefined) state.dst = stop.dst;
   state.focus = !!stop.focus;
   $("focus").checked = state.focus;
-  state.kinds = new Set(stop.kinds || M.KINDS);
+  state.kinds = new Set(stop.kinds || M.kindsFor(state.trace).filter((k) => k !== "ctrl"));
   state.which = stop.which || "start";
   document.querySelector(`input[name="which"][value="${state.which}"]`).checked = true;
   for (const b of $("guide-tour").children) b.classList.toggle("active", b === button);
@@ -345,15 +351,15 @@ function render() {
   if (M.showsConnections(t)) url.searchParams.set("dst", state.dst); else url.searchParams.delete("dst");
   if (!state.traffic) url.searchParams.set("traffic", "0"); else url.searchParams.delete("traffic");
   if (state.focus) url.searchParams.set("focus", "1"); else url.searchParams.delete("focus");
-  if (state.kinds.size < M.KINDS.length) url.searchParams.set("kinds", [...state.kinds].join(","));
+  if (state.kinds.size < M.kindsFor(t).length) url.searchParams.set("kinds", [...state.kinds].join(","));
   else url.searchParams.delete("kinds");
   history.replaceState(null, "", url);
   renderNetwork(v);
   renderSwitches(v);
-  if (!M.isScheduleOnly(t)) renderRack(v);
+  if (!M.isScheduleOnly(t)) (M.isPacket(t) ? renderPktRack(v) : renderRack(v));
   if (M.showsConnections(t)) { renderConnectivity(v); renderPath(v); }
   renderTimeline(v);
-  if (M.isScheduleOnly(t)) renderRoutesTable(v); else renderTable(v);
+  if (M.isScheduleOnly(t)) renderRoutesTable(v); else if (M.isPacket(t)) renderPktTable(v); else renderTable(v);
 }
 
 function rackPos(r, n, radius = 245) {
@@ -367,12 +373,14 @@ function renderNetwork(v) {
   const n = state.trace.meta.n_racks;
   const nodeR = n > 40 ? 6 : n > 12 ? 16 : 22;
   const slices = M.showsConnections(state.trace), opera = M.isOpera(state.trace);
-  const path = slices ? (opera ? M.slicePath(v, n, state.rack, state.dst) : rotorPath(v)) : null;
+  // packet traces: the path overlay only when traffic is hidden (violet would sit next to bulk blue)
+  const overlay = slices && !(M.isPacket(state.trace) && state.traffic);
+  const path = overlay ? (opera ? M.slicePath(v, n, state.rack, state.dst) : rotorPath(v)) : null;
   const onPath = new Set(path ? path.racks : []);
   const conn = opera ? M.connectivity(v, n) : null;
   const cut = (r) => conn && conn.lowlat.island[r] !== conn.lowlat.island[state.rack];   // no path from source
   const defs = el("defs", {}, svg);
-  for (const k of M.KINDS) {
+  for (const k of M.kindsFor(state.trace)) {
     const mk = el("marker", { id: `arrow-${k}`, viewBox: "0 0 10 10", refX: "8.5", refY: "5",
       markerWidth: "9", markerHeight: "9", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
     el("path", { d: "M0,0 L10,5 L0,10 z", fill: COLOR[k] }, mk);
@@ -414,21 +422,28 @@ function renderNetwork(v) {
   // transfers
   const gT = el("g", {}, svg);
   const cb = circuitBytes();
-  for (const t of state.traffic ? v.transfers : []) {
+  const kinds = M.kindsFor(state.trace);
+  for (const t of state.traffic ? drawGroups(v.transfers) : []) {
     if (!state.kinds.has(t.kind)) continue;
     const touches = t.from === state.rack || t.to === state.rack;
     if (state.focus && !touches) continue;
     const [ax, ay] = rackPos(t.from, n), [bx, by] = rackPos(t.to, n);
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;   // left normal of a->b
-    const bend = 26 + 18 * M.KINDS.indexOf(t.kind);
+    const bend = 26 + 18 * kinds.indexOf(t.kind);
     const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3);
     const ex = bx - ux * (nodeR + 5), ey = by - uy * (nodeR + 5);
     const cx = (sx + ex) / 2 + nx * bend, cy = (sy + ey) / 2 + ny * bend;
     const d = `M${sx},${sy} Q${cx},${cy} ${ex},${ey}`;
-    const w = Math.max(1.5, Math.min(9, 1.5 + 5 * M.cs(t.bytes, cb)));
-    el("path", { d, class: "transfer", stroke: COLOR[t.kind], "stroke-width": w,
-                 "marker-end": `url(#arrow-${t.kind})`, opacity: 0.9 }, gT);
+    const w = t.kind === "ctrl" ? 1.5 : Math.max(1.5, Math.min(9, 1.5 + 5 * M.cs(t.bytes, cb)));
+    const nack = t.kind === "ctrl" && t.nacks > 0;
+    el("path", { d, class: "transfer", stroke: nack ? CRITICAL : COLOR[t.kind], "stroke-width": w,
+                 "marker-end": `url(#arrow-${t.kind})`, opacity: 0.9,
+                 ...(KIND_DASH[t.kind] ? { "stroke-dasharray": KIND_DASH[t.kind] } : {}) }, gT);
+    if (nack) {
+      const lab = el("text", { x: cx, y: cy, class: "event-label" }, gT, `NACK ×${t.nacks}`);
+      gT.insertBefore(el("rect", { x: cx - 27, y: cy - 8, width: 54, height: 16, rx: 4, fill: "#fcfcfb" }), lab);
+    }
     const hit = el("path", { d, class: "hit" }, gT);
     hover(hit, () => transferTip(t));
   }
@@ -463,13 +478,76 @@ function renderNetwork(v) {
         (s.H ? `<br>H ${fmtB(s.H)}` : "") + `<br>delivered to it this slot: ${M.fmtBytes(v.delivered[r])}`;
     });
   }
-  legend($("kind-legend"), M.KINDS.map((k) => ({
-    color: COLOR[k], label: k.replace("_", " "), line: true, off: !state.kinds.has(k),
+  if (state.traffic) eventBadges(svg, v, n, nodeR);
+  legend($("kind-legend"), M.kindsFor(state.trace).map((k) => ({
+    color: COLOR[k], label: k.replace("_", " "), line: true, off: !state.kinds.has(k), dash: !!KIND_DASH[k],
     onClick: () => { state.kinds.has(k) ? state.kinds.delete(k) : state.kinds.add(k); render(); },
   })));
 }
 
+/** Packet traces: one drawn arrow per (kind, from, to, switch), summing the per-flow entries. */
+function drawGroups(transfers) {
+  if (!M.isPacket(state.trace)) return transfers;
+  const g = new Map();
+  for (const t of transfers) {
+    const key = `${t.kind}|${t.from}|${t.to}|${t.switch}`;
+    const x = g.get(key);
+    if (!x) { g.set(key, { ...t, flows: t.flow !== undefined ? [t.flow] : [], items: [t] }); continue; }
+    x.bytes += t.bytes;
+    x.packets += t.packets;
+    if (t.flow !== undefined) x.flows.push(t.flow);
+    x.items.push(t);
+  }
+  return [...g.values()];
+}
+
+/** Red ✕ badges (status 'critical', always labelled): NDP trims at the rack where they happened,
+ *  and RotorLB bulk that missed its circuit (requeued). */
+function eventBadges(svg, v, n, nodeR) {
+  const per = new Map();
+  for (const e of v.events) {
+    if (!["trim", "rlb_nack", "rlb_exp", "hdrop"].includes(e.type)) continue;
+    const x = per.get(e.rack) || { trim: 0, other: 0, list: [] };
+    if (e.type === "trim") x.trim += e.count; else x.other += e.count;
+    x.list.push(e);
+    per.set(e.rack, x);
+  }
+  const g = el("g", {}, svg);
+  for (const [r, x] of per) {
+    const text = x.trim ? `✕ ${x.trim} trim${x.trim > 1 ? "s" : ""}` : `✕ ${x.other}`;
+    const w = 10 + 6.4 * text.length;
+    // outward from the rack, far enough that the pill clears the node at any angle
+    const [rx, ry] = rackPos(r, n), a = Math.atan2(ry, rx);
+    const px = rx + Math.cos(a) * (nodeR + 6 + w / 2), py = ry + Math.sin(a) * (nodeR + 14);
+    const b = el("g", { class: "badge" }, g);
+    el("rect", { x: px - w / 2, y: py - 9, width: w, height: 18, rx: 9, fill: "#fff", stroke: CRITICAL, "stroke-width": 1.5 }, b);
+    el("text", { x: px, y: py, class: "badge-label", fill: CRITICAL }, b, text);
+    hover(b, () => `<b>Rack ${r}</b> this ${unit()}<br>` + x.list.map((e) =>
+      `${EVENT_LABEL[e.type]}: ${e.count} (flow ${e.flow}${e.where ? ", " + e.where : ""})`).join("<br>"));
+  }
+}
+
+const EVENT_LABEL = {
+  trim: "✕ NDP trim (payload cut, header goes on)", nack: "NACK sent by the receiver",
+  rtx: "retransmission", bounce: "header returned to sender", hdrop: "✕ header dropped",
+  rlb_nack: "✕ bulk missed its circuit (requeued)", rlb_exp: "bulk expired in the NIC (requeued)",
+  rlb_store: "bulk stored for its second hop", done: "flow completed",
+};
+
+function flowLabel(id) {
+  const f = (state.trace.flows || []).find((x) => x.id === id);
+  return f ? `flow ${id} (${f.src}→${f.dst}, ${M.fmtBytes(f.bytes)}, ${f.class})` : `flow ${id}`;
+}
+
 function transferTip(t) {
+  if (M.isPacket(state.trace)) {
+    let html = `<b>${M.KIND_LABEL[t.kind]}</b><br>rack ${t.from} → rack ${t.to} via switch S${t.switch}` +
+      `<br>${t.packets} packet${t.packets === 1 ? "" : "s"}, ${fmtB(t.bytes)}`;
+    if (t.kind === "ctrl") html += `<br>ACKs ${t.acks} · NACKs ${t.nacks} · PULLs ${t.pulls}`;
+    if (t.flows && t.flows.length) html += "<br>" + [...new Set(t.flows)].map(flowLabel).join("<br>");
+    if (t.parts) html += "<br>" + t.parts.map(([i, b]) => `&nbsp;&nbsp;${t.kind === "second_hop" ? "from" : "for"} rack ${i}: ${M.fmtBytes(b)}`).join("<br>");
+    return html;
+  }
   const cb = circuitBytes();
   let html = `<b>${M.KIND_LABEL[t.kind]}</b><br>rack ${t.from} → rack ${t.to} via switch S${t.switch}` +
     `<br>${fmtB(t.bytes)}`;
@@ -534,6 +612,52 @@ function renderRack(v) {
       `→${row.dst}`).setAttribute("font-size", "11");
   });
   renderRlb(v, r);
+}
+
+const PQ = { ll: COLOR.lowlat, rl: COLOR.direct, rn: COLOR.second_hop };
+const PQLABEL = { ll: "low-latency, not yet sent (NDP)", rl: "bulk, local (RotorLB)", rn: "bulk, stored two-hop (RotorLB)" };
+
+function renderPktRack(v) {
+  const r = state.rack;
+  $("rack-title").textContent = `Rack ${r} queues by destination (bytes)`;
+  legend($("queue-legend"), ["ll", "rl", "rn"].map((k) => ({ color: PQ[k], label: PQLABEL[k] })));
+  const pr = M.pktRack(v, r, state.which);
+  const svg = $("rack-bars");
+  clear(svg);
+  if (!pr) { $("rack-rlb").innerHTML = `<p class="muted">No queue snapshot at this ${unit()} ${state.which}.</p>`; return; }
+  const rows = pr.rows.filter((row) => row.dst !== r);
+  const W = 440, H = 230, padL = 46, padB = 28, padT = 8;
+  const empty = rows.every((row) => !row.ll && !row.rl && !row.rn);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const nt = M.niceTicks(Math.max(1500, ...rows.flatMap((row) => [row.ll, row.rl, row.rn])));
+  const y = (val) => H - padB - (val / nt.top) * (H - padB - padT);
+  const ax = el("g", { class: "axis" }, svg);
+  for (const val of nt.ticks) {
+    el("line", { x1: padL, x2: W, y1: y(val), y2: y(val), stroke: "#ecebe6" }, ax);
+    el("text", { x: padL - 4, y: y(val), "text-anchor": "end", "dominant-baseline": "central" }, ax, M.fmtBytes(val));
+  }
+  const groupW = (W - padL) / rows.length, barW = Math.min(16, (groupW - 8) / 3);
+  rows.forEach((row, i) => {
+    const gx = padL + i * groupW + (groupW - 3 * barW - 4) / 2;
+    ["ll", "rl", "rn"].forEach((key, j) => {
+      const h = Math.max(0, y(0) - y(row[key]));
+      if (h > 0) {
+        const bar = el("rect", { x: gx + j * (barW + 2), y: y(row[key]), width: barW, height: h, rx: Math.min(3, h / 2), fill: PQ[key] }, svg);
+        hover(bar, () => `<b>Rack ${r} → destination ${row.dst}</b><br>${PQLABEL[key]}<br>${fmtB(row[key])}`);
+      }
+    });
+    el("text", { x: padL + i * groupW + groupW / 2, y: H - 10, "text-anchor": "middle", class: "axis" }, svg,
+      `→${row.dst}`).setAttribute("font-size", "11");
+  });
+  if (empty) el("text", { x: (W + padL) / 2, y: H / 2, "text-anchor": "middle", class: "axis" }, svg,
+                `nothing waiting at rack ${r}'s hosts at ${unit()} ${state.which}`);
+  const fmt = (b) => (b ? M.fmtBytes(b) : "–");
+  $("rack-rlb").innerHTML = `<table><thead><tr><th>ToR port queue</th><th>HIGH (headers, control)</th>` +
+    `<th>LOW (low-latency data)</th><th>BULK</th></tr></thead><tbody>` +
+    pr.ports.map((p) => `<tr><td>${p.name}</td><td class="num">${fmt(p.high)}</td><td class="num">${fmt(p.low)}</td>` +
+                        `<td class="num">${fmt(p.bulk)}</td></tr>`).join("") +
+    `</tbody></table><p class="hint muted">Opera Sec 4.2: HIGH and LOW share each port by weighted round robin; ` +
+    `BULK is served only when both are empty. A full LOW queue trims data to a header (NDP).</p>`;
 }
 
 function renderRlb(v, r) {
@@ -779,10 +903,27 @@ function renderTimeline() {
     ], { fmt: (v, tip, dec) => v.toFixed(tip ? 2 : dec) });
     return;
   }
+  $("fig-fct").hidden = !M.isPacket(state.trace);
+  if (M.isPacket(state.trace)) {
+    $("cap-thr").textContent = `Delivered per ${u} (relative to all circuits' capacity)`;
+    clear($("thr-legend"));
+    lineChart($("chart-thr"), [{ label: "delivered", color: COLOR.direct, data: s.map((p) => p.throughput) }],
+      { fmt: (v, tip, dec) => v.toFixed(tip ? 3 : dec) });
+    $("cap-queued").textContent = `Queued at ${u} end (bytes)`;
+    legend($("queued-legend"), [{ color: COLOR.lowlat, label: "low-latency", line: true },
+                                { color: COLOR.direct, label: "bulk", line: true }]);
+    lineChart($("chart-queued"), [
+      { label: "low-latency", color: COLOR.lowlat, data: s.map((p) => p.queuedLowlat ?? 0) },
+      { label: "bulk", color: COLOR.direct, data: s.map((p) => p.queuedBulk ?? 0) },
+    ], { fmt: (v) => M.fmtBytes(v) });
+    renderFct();
+    return;
+  }
   $("cap-thr").textContent = `Throughput per ${u} (relative to circuit-up capacity)`;
   clear($("thr-legend"));
   lineChart($("chart-thr"), [{ label: "throughput", color: COLOR.direct, data: s.map((p) => p.throughput) }],
     { ymax: 1, fmt: (v, tip, dec) => v.toFixed(tip ? 3 : dec) });
+  $("cap-queued").textContent = `Queued at ${u} end (bytes)`;
   legend($("queued-legend"), [
     { color: COLOR.direct, label: "local (L)", line: true },
     { color: COLOR.second_hop, label: "two-hop (N + H)", line: true },
@@ -791,6 +932,80 @@ function renderTimeline() {
     { label: "local (L)", color: COLOR.direct, data: s.map((p) => p.local) },
     { label: "two-hop (N + H)", color: COLOR.second_hop, data: s.map((p) => p.twoHop) },
   ], { fmt: (v) => M.fmtBytes(v) });
+}
+
+function renderPktTable(v) {
+  $("table-title").innerHTML = `Transfers and events this ${unit()} <span class="muted">(table view)</span>`;
+  $("transfers").querySelector("thead").innerHTML =
+    `<tr><th>kind</th><th>switch</th><th>from → to</th><th>flow</th><th>packets</th><th>bytes</th><th>detail</th></tr>`;
+  const body = $("transfers").querySelector("tbody");
+  clear(body);
+  const rows = v.transfers.filter((t) => state.kinds.has(t.kind));
+  for (const t of rows) {
+    const tr = document.createElement("tr");
+    const detail = t.kind === "ctrl" ? `ACK ${t.acks} · NACK ${t.nacks} · PULL ${t.pulls}`
+      : t.parts ? t.parts.map(([i, b]) => `${t.kind === "second_hop" ? "from" : "for"} ${i}: ${M.fmtBytes(b)}`).join(", ") : "";
+    tr.innerHTML = `<td><span class="kind"><span class="swatch" style="display:inline-block;width:10px;height:3px;background:${COLOR[t.kind]}"></span>${t.kind.replace("_", " ")}</span></td>` +
+      `<td>S${t.switch}</td><td>${t.from} → ${t.to}</td><td>${t.flow ?? ""}</td><td class="num">${t.packets}</td>` +
+      `<td class="num">${M.fmtBytes(t.bytes)}</td><td>${detail}</td>`;
+    body.appendChild(tr);
+  }
+  for (const e of v.events) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="2">${EVENT_LABEL[e.type]}</td><td>rack ${e.rack}</td><td>${e.flow}</td>` +
+      `<td class="num">${e.count}</td><td></td><td>${e.why ?? e.where ?? ""}</td>`;
+    body.appendChild(tr);
+  }
+  if (!rows.length && !v.events.length) body.innerHTML = `<tr><td colspan="7" class="muted">Nothing this ${unit()}.</td></tr>`;
+}
+
+/** FCT vs flow size (log-log), revealed as flows complete. Class by marker (circle = low-latency,
+ *  square = bulk) and color (ink / blue); hollow = class set by an application tag rather than
+ *  the size cutoff (dashed vertical line, Opera Sec 4.2). */
+/** Compact time from ns: 1 µs, 100 µs, 1 ms, 10 ms. */
+function fmtTime(ns) {
+  if (ns >= 1e6) return `${+(ns / 1e6).toPrecision(3)} ms`;
+  if (ns >= 1e3) return `${+(ns / 1e3).toPrecision(3)} µs`;
+  return `${+ns.toPrecision(3)} ns`;
+}
+
+function renderFct() {
+  const svg = $("chart-fct");
+  clear(svg);
+  const t = state.trace, tNs = t.steps[state.k].t_end_ns, cut = t.meta.lowlat_cutoff;
+  const pts = M.fctPoints(t, tNs);
+  const done = pts.filter((p) => p.fct_ns !== null);
+  const W = 560, H = 200, padL = 52, padR = 12, padT = 10, padB = 28;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const sizes = pts.map((p) => p.bytes).concat(cut ? [cut] : []);
+  const fcts = (t.flows || []).filter((f) => f.end_ns !== null).map((f) => f.end_ns - f.start_ns);
+  const lx0 = Math.floor(Math.log10(Math.min(...sizes))), lx1 = Math.ceil(Math.log10(Math.max(...sizes) * 1.01));
+  const ly0 = Math.floor(Math.log10(Math.max(1, Math.min(...fcts, 1e3)))), ly1 = Math.ceil(Math.log10(Math.max(...fcts, 1e4) * 1.01));
+  const x = (b) => padL + (Math.log10(b) - lx0) / Math.max(1, lx1 - lx0) * (W - padL - padR);
+  const y = (ns) => H - padB - (Math.log10(ns) - ly0) / Math.max(1, ly1 - ly0) * (H - padT - padB);
+  const ax = el("g", { class: "axis" }, svg);
+  for (let e = lx0; e <= lx1; e++)
+    el("text", { x: x(10 ** e), y: H - 8, "text-anchor": "middle" }, ax, M.fmtBytes(10 ** e));
+  for (let e = ly0; e <= ly1; e++) {
+    el("line", { x1: padL, x2: W - padR, y1: y(10 ** e), y2: y(10 ** e), stroke: "#ecebe6" }, ax);
+    el("text", { x: padL - 5, y: y(10 ** e), "text-anchor": "end", "dominant-baseline": "central" }, ax, fmtTime(10 ** e));
+  }
+  if (cut) {
+    el("line", { x1: x(cut), x2: x(cut), y1: padT, y2: H - padB, stroke: "#5b5b57", "stroke-dasharray": "4 4" }, svg);
+    el("text", { x: x(cut) + 4, y: padT + 10, class: "axis" }, svg, `${M.fmtBytes(cut)} cutoff`);
+  }
+  for (const p of done) {
+    const col = p.class === "bulk" ? COLOR.direct : COLOR.lowlat, cx = x(p.bytes), cy = y(Math.max(p.fct_ns, 10 ** ly0));
+    const attrs = { fill: p.by === "tag" ? "#fff" : col, stroke: col, "stroke-width": 2 };
+    const m = p.class === "bulk" ? el("rect", { x: cx - 5, y: cy - 5, width: 10, height: 10, rx: 1.5, ...attrs }, svg)
+                                 : el("circle", { cx, cy, r: 5, ...attrs }, svg);
+    hover(m, () => `<b>Flow ${p.id}</b>: rack ${p.src} → ${p.dst}, ${M.fmtBytes(p.bytes)}<br>FCT ${fmtTime(p.fct_ns)}<br>` +
+      `${p.class === "bulk" ? "bulk (RotorLB)" : "low-latency (NDP)"}, by ${p.by === "tag" ? "application tag" : "size vs cutoff"}`);
+  }
+  const running = pts.filter((p) => p.started && p.fct_ns === null).length, waiting = pts.filter((p) => !p.started).length;
+  $("fct-sub").textContent = `${done.length} done · ${running} running · ${waiting} not started`;
+  legend($("fct-legend"), [{ color: COLOR.lowlat, label: "● low-latency (NDP)" }, { color: COLOR.direct, label: "■ bulk (RotorLB)" },
+                           { color: "#5b5b57", label: "hollow = class set by application tag", ring: true }]);
 }
 
 function renderTable(v) {

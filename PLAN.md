@@ -444,9 +444,15 @@ docs/papers/                 # the PDFs
   render.
 - **Progress (2026-11-11), stage A of 2 (D16):** slice stepping, the reconfiguring switch,
   the expander, the path tool (current path plus the next direct circuit), and a path-length
-  timeline, from schedule-only traces (`rotortools.trace --opera` / `--opera-sim`). Still to do
-  (stage B, needs packet tracing in SST): low-latency packets, NDP trims and NACKs, bulk via
-  RotorLB, per-class rack queues, and the FCT chart with the 15 MB classifier.
+  timeline, from schedule-only traces (`rotortools.trace --opera` / `--opera-sim`).
+- **Progress (2026-11-11), stage B (D17):** packet tracing in SST (`configs/opera/packet.py
+  --trace 1`) and `rotortools.trace.make_opera_packet_trace`. The viewer shows low-latency
+  hops, trimmed headers and control packets (NACKs marked), trim badges, bulk via RotorLB
+  (direct / indirect / second hop), per-class rack queues and ToR port classes, queued bytes,
+  and an FCT chart with the 15 MB cutoff and the classifier decision (size or tag). Scenario
+  Opera D. Added at Godwin's request: a network key, per-slice connectivity (Opera C), a
+  RotorNet connections-only view (scenarios 7 and 8), and a "show traffic" toggle.
+  **Awaiting Godwin's sign-off on PR #21.**
 
 ### ☐ 4.2 Opera teaching scenarios
 1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect

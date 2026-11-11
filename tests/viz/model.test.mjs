@@ -258,3 +258,67 @@ test("RotorNet traffic traces keep the traffic view (no connections panels)", ()
   const t = JSON.parse(readFileSync(root + "rotornet/1-uniform.trace.json", "utf8"));
   assert.ok(!M.showsConnections(t) && !M.isScheduleOnly(t));
 });
+
+// PLAN 4.1 stage B: Opera packet traces. The panels show exactly what the trace holds.
+{
+  const t = JSON.parse(readFileSync(root + "opera/4-packets-8racks.trace.json", "utf8"));
+  const n = t.meta.n_racks;
+
+  test("packet trace: kinds, flags, and every step views deterministically", () => {
+    assert.ok(M.isPacket(t) && M.isOpera(t) && M.showsConnections(t) && M.isSliceTrace(t));
+    assert.deepEqual(M.kindsFor(t), M.PKT_KINDS);
+    for (const k of [0, 5, t.steps.length - 1, 5, 0]) {
+      const v = M.stepView(t, k);
+      assert.deepEqual(v.events, t.steps[k].events);
+      assert.equal(v.transfers, t.steps[k].transfers);
+      assert.ok(v.transfers.every((x) => M.PKT_KINDS.includes(x.kind)));
+    }
+  });
+
+  test("packet trace: rack panel rows and port table equal the snapshot", () => {
+    for (const k of [0, 1, 10, t.steps.length - 1])
+      for (const which of ["start", "end"])
+        for (let r = 0; r < n; r++) {
+          const snap = t.steps[k].pkt_queues[which].find((q) => q.rack === r);
+          const pr = M.pktRack(M.stepView(t, k), r, which);
+          pr.rows.forEach((row, d) => {
+            assert.equal(row.ll, snap.ll[d]);
+            assert.equal(row.rl, snap.rl[d] * M.RLB_PKT_BYTES);
+            assert.equal(row.rn, snap.rn[d] * M.RLB_PKT_BYTES);
+          });
+          snap.up.forEach((c, s) => assert.deepEqual([pr.ports[s].high, pr.ports[s].low, pr.ports[s].bulk], c));
+          assert.deepEqual([pr.ports.at(-2).high, pr.ports.at(-2).low, pr.ports.at(-2).bulk], snap.nic);
+        }
+  });
+
+  test("packet trace: queued series = totals of the end snapshots; all low-latency drains", () => {
+    const s = M.series(t);
+    t.steps.forEach((st, k) => {
+      const tot = M.pktTotals(st.pkt_queues.end);
+      assert.equal(s[k].queuedLowlat, tot.lowlat);
+      assert.equal(s[k].queuedBulk, tot.bulk);
+    });
+    assert.equal(s.at(-1).queuedLowlat, 0);
+    assert.ok(s.at(-1).queuedBulk > 0, "the 20 MB bulk flow is still running");
+  });
+
+  test("packet trace: the FCT chart reveals each flow at its completion, never before", () => {
+    let prev = 0;
+    for (const st of t.steps) {
+      const pts = M.fctPoints(t, st.t_end_ns);
+      const done = pts.filter((p) => p.fct_ns !== null);
+      assert.ok(done.length >= prev);
+      prev = done.length;
+      for (const p of done) {
+        assert.ok(p.end_ns <= st.t_end_ns);
+        assert.equal(p.fct_ns, p.end_ns - p.start_ns);
+      }
+      const doneHere = st.events.filter((e) => e.type === "done").map((e) => e.flow);
+      for (const id of doneHere) assert.ok(done.some((p) => p.id === id), `flow ${id} shown when done`);
+    }
+    const cls = Object.fromEntries(t.flows.map((f) => [f.id, `${f.class}/${f.by}`]));
+    assert.ok(Object.values(cls).includes("bulk/size") && Object.values(cls).includes("bulk/tag"));
+    for (const f of t.flows.filter((x) => x.by === "size"))    // the 15 MB classifier (Opera Sec 4.2)
+      assert.equal(f.class, f.bytes >= t.meta.lowlat_cutoff ? "bulk" : "lowlat", `flow ${f.id}`);
+  });
+}

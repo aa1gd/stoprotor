@@ -277,5 +277,46 @@
     "text": "One slice later S2 holds a new matching and another switch is reconfiguring; the graph is connected again and 0 → 1 takes 2 hops."
    }
   ]
+ },
+ {
+  "file": "opera/4-packets-8racks.trace.json",
+  "title": "Opera D · Packets: low-latency, trims, and bulk (8 racks)",
+  "summary": "A packet-level SST run of the 8-rack Opera from scenario A (NDP for low-latency flows, RotorLB for bulk), shown for 48 slices. Flows: a 300 KB flow from rack 0 to rack 5; a 6-to-1 incast of 150 KB flows into rack 0; a 20 MB flow from rack 2 to rack 6 (bulk: at or above the 15 MB cutoff); and two 600 KB flows from rack 4 to rack 3, one tagged bulk by the application.",
+  "watch": [
+   "Low-latency packets (ink arrows) take this slice's expander path: in slice 1 the 300 KB flow crosses 2 hops (racks [0, 1, 5]). Uncheck 'show traffic' to see the same path in the path tool.",
+   "The incast trims packets when queues fill (red ✕ badges): 117 trims in slice 2, and the receivers send 117 NACKs (red arrows; turn on 'ctrl') so the senders retransmit.",
+   "Bulk waits for circuits: the 20 MB flow sends directly only when a switch connects racks 2 and 6 (first in slice 7, on S2), and from slice 2 spreads two-hop via other racks (aqua, then orange second hops). It is still running at the end (FCT chart: 'running').",
+   "The FCT chart reveals flows as they finish. The tagged 600 KB bulk flow (hollow square) takes 4.17 ms; the same size as low-latency takes 0.53 ms."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: multi-hop path",
+    "step": 0,
+    "rack": 0,
+    "dst": 5,
+    "text": "The 300 KB flow from rack 0 crosses 2 hops this slice."
+   },
+   {
+    "label": "Slice 2: trims",
+    "step": 1,
+    "rack": 0,
+    "dst": 5,
+    "text": "117 trims at full queues; hover a ✕ badge for the flows."
+   },
+   {
+    "label": "Slice 7: bulk goes direct",
+    "step": 6,
+    "rack": 2,
+    "dst": 6,
+    "text": "S2 connects racks 2 and 6: the 20 MB flow sends directly (blue)."
+   },
+   {
+    "label": "Last slice: FCTs",
+    "step": 47,
+    "rack": 4,
+    "dst": 3,
+    "text": "Every low-latency flow has finished; the 20 MB bulk flow is still running."
+   }
+  ]
  }
 ]

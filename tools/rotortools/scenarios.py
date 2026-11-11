@@ -107,6 +107,72 @@ def _rn_two_hop(lay, k: int, a: int, b: int) -> tuple[int, int]:
     return min((_rn_direct(lay, k + 1, v, b)[0] + 1, v) for v in vias)
 
 
+def _opera_packet_scenario(add) -> None:
+    """D: an 8-rack Opera packet trace (PLAN 4.1 stage B): NDP low-latency flows, an incast that
+    trims, and RotorLB bulk classified by size and by tag. Every claim is computed from the trace."""
+    import pandas as pd
+    from rotortools import opera as op
+    from rotortools.trace import make_opera_packet_trace
+
+    H, n_steps = 6, 48
+    lay = op.opera_layout(8, 4, seed=1)
+    inc = pd.DataFrame({"src": [r * H for r in range(1, 7)], "dst": 1, "size_bytes": 150_000,
+                        "start_ns": 110_000, "bulk": None})                        # 6-to-1 incast
+    other = pd.DataFrame({"src": [0, 2 * H + 3, 4 * H + 2, 4 * H + 2], "dst": [5 * H + 1, 6 * H + 4, 3 * H + 5, 3 * H + 4],
+                          "size_bytes": [300_000, 20_000_000, 600_000, 600_000], "start_ns": [20_000, 5_000, 30_000, 30_000],
+                          "bulk": [None, None, True, None]})
+    t, _ = make_opera_packet_trace(lay, pd.concat([inc, other], ignore_index=True), SLOT_NS, RECONF_NS, n_steps,
+                                   stop_ns=40_000_000,
+                                   description="Opera packets: 8 racks, u = 4, seed 1, 100 us slices; NDP + RotorLB")
+    validate(t)
+    fl = {(f["src_host"], f["dst_host"], f["bytes"]): f for f in t["flows"]}
+    ll = fl[(0, 5 * H + 1, 300_000)]
+    big = fl[(2 * H + 3, 6 * H + 4, 20_000_000)]
+    tagged, untagged = fl[(4 * H + 2, 3 * H + 5, 600_000)], fl[(4 * H + 2, 3 * H + 4, 600_000)]
+    assert big["class"] == "bulk" and big["by"] == "size" and big["end_ns"] > n_steps * SLOT_NS
+    assert tagged["class"] == "bulk" and tagged["by"] == "tag" and untagged["class"] == "lowlat"
+    assert ll["end_ns"] < SLOT_NS * 4 and untagged["end_ns"] < tagged["end_ns"] < n_steps * SLOT_NS
+    assert all(f["end_ns"] < n_steps * SLOT_NS for f in t["flows"] if f["class"] == "lowlat"), "low-latency all done"
+    hops0 = [x for x in t["steps"][0]["transfers"] if x.get("flow") == ll["id"] and x["kind"] == "lowlat"]
+    path_racks = {x["from"] for x in hops0} | {x["to"] for x in hops0}
+    assert len(hops0) >= 2, "slice 1: the 300 KB flow takes a multi-hop expander path"
+    trims = [sum(e["count"] for e in st["events"] if e["type"] == "trim") for st in t["steps"]]
+    kt = int(np.argmax(trims))
+    assert trims[kt] > 0
+    nacks = sum(e["count"] for e in t["steps"][kt]["events"] if e["type"] == "nack")   # sent by receivers
+    direct = [k for k, st in enumerate(t["steps"])
+              if any(x["kind"] == "direct" and x["from"] == 2 and x["to"] == 6 for x in st["transfers"])]
+    assert direct, "the 20 MB flow uses its direct circuit"
+    kd = direct[0]
+    linked = {sw["id"] for sw in t["steps"][kd]["switches"] for a, b in sw["pairs"] if {a, b} == {2, 6}}
+    two_hop = [k for k, st in enumerate(t["steps"]) if any(x["kind"] == "indirect" and x["from"] == 2 for x in st["transfers"])]
+    ki = two_hop[0]
+    tag_ms, untag_ms = (tagged["end_ns"] - tagged["start_ns"]) / 1e6, (untagged["end_ns"] - untagged["start_ns"]) / 1e6
+    add("4-packets-8racks.trace.json", "Opera D · Packets: low-latency, trims, and bulk (8 racks)", t,
+        "A packet-level SST run of the 8-rack Opera from scenario A (NDP for low-latency flows, RotorLB for "
+        f"bulk), shown for {n_steps} slices. Flows: a 300 KB flow from rack 0 to rack 5; a 6-to-1 incast of "
+        "150 KB flows into rack 0; a 20 MB flow from rack 2 to rack 6 (bulk: at or above the 15 MB cutoff); and two "
+        "600 KB flows from rack 4 to rack 3, one tagged bulk by the application.",
+        [f"Low-latency packets (ink arrows) take this slice's expander path: in slice 1 the 300 KB flow crosses "
+         f"{len(hops0)} hops (racks {sorted(path_racks)}). Uncheck 'show traffic' to see the same path in the path tool.",
+         f"The incast trims packets when queues fill (red ✕ badges): {trims[kt]} trims in slice {kt + 1}, and the "
+         f"receivers send {nacks} NACKs (red arrows; turn on 'ctrl') so the senders retransmit.",
+         f"Bulk waits for circuits: the 20 MB flow sends directly only when a switch connects racks 2 and 6 "
+         f"(first in slice {kd + 1}, on S{min(linked)}), and from slice {ki + 1} spreads two-hop via other racks "
+         "(aqua, then orange second hops). It is still running at the end (FCT chart: 'running').",
+         f"The FCT chart reveals flows as they finish. The tagged 600 KB bulk flow (hollow square) takes "
+         f"{tag_ms:.2f} ms; the same size as low-latency takes {untag_ms:.2f} ms."],
+        [{"label": "Slice 1: multi-hop path", "step": 0, "rack": 0, "dst": 5,
+          "text": f"The 300 KB flow from rack 0 crosses {len(hops0)} hops this slice."},
+         {"label": f"Slice {kt + 1}: trims", "step": kt, "rack": 0, "dst": 5,
+          "text": f"{trims[kt]} trims at full queues; hover a ✕ badge for the flows."},
+         {"label": f"Slice {kd + 1}: bulk goes direct", "step": kd, "rack": 2, "dst": 6,
+          "text": f"S{min(linked)} connects racks 2 and 6: the 20 MB flow sends directly (blue)."},
+         {"label": "Last slice: FCTs", "step": n_steps - 1, "rack": 4, "dst": 3,
+          "text": "Every low-latency flow has finished; the 20 MB bulk flow is still running."}],
+        sub="opera")
+
+
 def _rotornet_connection_scenarios(add, lay8) -> None:
     """Schedule-only RotorNet traces (the connections view, no traffic): every claim is computed
     from the layout."""
@@ -417,6 +483,7 @@ def build(out: Path = OUT) -> list[dict]:
 
     _rotornet_connection_scenarios(add, lay8)
     _opera_scenarios(add)
+    _opera_packet_scenario(add)
     (out / "index.json").write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n")
     return entries
 

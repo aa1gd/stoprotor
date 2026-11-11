@@ -145,12 +145,13 @@ def offered_load(flows: pd.DataFrame, n_hosts: int, duration_s: float,
 def write_htsim(flows: pd.DataFrame, path: str | Path) -> None:
     """Write an opera-sim/htsim flow file (sorted by start time, no trailing newline). An optional
     boolean column `bulk` adds rotorsim's 5th column ("bulk"/"lowlat"), which overrides the size
-    classifier (application tagging, Opera Sec 4.2.2); opera-sim itself reads only 4 columns."""
+    classifier (application tagging, Opera Sec 4.2.2); opera-sim itself reads only 4 columns. A
+    missing value (None / NaN) in `bulk` leaves that flow untagged (size classifier)."""
     f = flows.sort_values("start_ns", kind="stable")
     lines = [f"{s} {d} {b} {t}" for s, d, b, t in
              f[["src", "dst", "size_bytes", "start_ns"]].itertuples(index=False)]
     if "bulk" in f.columns:
-        lines = [f"{line} {'bulk' if tag else 'lowlat'}" for line, tag in zip(lines, f["bulk"])]
+        lines = [line if pd.isna(tag) else f"{line} {'bulk' if tag else 'lowlat'}" for line, tag in zip(lines, f["bulk"])]
     Path(path).write_text("\n".join(lines))
 
 

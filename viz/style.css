@@ -131,3 +131,6 @@ tr.current td { background: #f1f0fb; }
 .conn-line { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; font-size: 13.5px; }
 .status-icon { font-weight: 700; }
 .rack-node.dst.cut circle { stroke: #6250d6; }
+.event-label { font-size: 10.5px; font-weight: 600; fill: #d03b3b; text-anchor: middle; dominant-baseline: central; }
+.badge-label { font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.badge { cursor: default; }

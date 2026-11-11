@@ -120,3 +120,19 @@ checks the two against each other. For the authors' 108-rack file, the simulator
 authors' label-switched paths, not our BFS. So in large traces the path tool shows **a**
 shortest path, which may differ from the authors' choice among equal-length paths.
 
+
+## D17 (2026-11-11) — Opera packet traces: per-slice aggregates from per-hop records
+The simulator writes one JSONL record per rack-to-rack hop (at the sending ToR's uplink), plus
+trims, NACKs, retransmissions, RotorLB requeues, completions, and a queue snapshot at every
+slice start. `rotortools.trace.build_packet_trace` aggregates them per slice: low-latency data
+per (flow, hop), headers per (flow, hop), control per hop, and bulk with RotorNet's
+direct / indirect / second_hop meanings. The peer rack of a hop comes from the schedule (the
+matching the switch holds at the departure time), so packets carry no extra fields. Tracing
+is behind one branch per hook and uses no randomness, so traced and untraced runs are identical
+(tested). It is meant for small runs: one record per packet hop.
+
+Colors: bulk keeps the validated categorical slots 1–3. No fourth hue passes the palette
+validator next to them (all-pairs CVD and normal-vision floors), so low-latency data is ink,
+headers are dashed ink, control packets are thin gray, and trims and NACKs use the status red,
+always with a ✕ and a label. The violet path overlay appears in packet traces only while traffic
+is hidden, so it never sits next to the blue bulk arrows.

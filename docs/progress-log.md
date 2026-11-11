@@ -653,3 +653,43 @@ Format:
   - pytest: 151 pass. The new trace's matchings and up/down states equal the rotorsim schedule,
     and the CLI output validates.
   - Screenshots: scenarios 7 and 8, and scenario 3 with traffic hidden.
+
+## 2026-11-11 — P4.1 stage B: Opera packet traces in the visualizer
+- Author/session: Godwin (Claude Code).
+- Done:
+  - **SST (`PacketEngine`):** an optional trace (rack `trace=1`). It records hops, trims,
+    NACKs, retransmissions (NACK / bounce / RTO), header drops and bounces, RotorLB requeues
+    (missed circuit, expired in the NIC), stored two-hop packets, completions, and a per-slice
+    queue snapshot. Switch drops now name the packet. Wired through
+    `configs/opera/packet.py --trace` and `run_packet(trace=True)`.
+  - **Python:** `rotortools.trace.build_packet_trace` / `make_opera_packet_trace` (D17). Schema
+    additions are optional: transfer kinds header and ctrl, `events`, `pkt_queues`,
+    top-level `flows`. `write_htsim` can tag only some flows.
+  - **Viewer:**
+    - low-latency, header and control arrows, with NACK labels and ✕ trim badges;
+    - bulk drawn in the RotorNet kinds;
+    - a per-class rack panel (NDP bytes waiting, RotorLB local and stored) and a ToR port class
+      table;
+    - queued-bytes timeline;
+    - an FCT chart revealed as flows finish, with the cutoff line and the classifier decision
+      (filled = by size, hollow = by tag);
+    - a packet table of transfers and events.
+  - **Scenario Opera D:** 8 racks; a multi-hop 300 KB flow, a 6-to-1 incast (117 trims and 117
+    NACKs in slice 2), a 20 MB bulk flow (direct and two-hop; still running), and 600 KB bulk by
+    tag vs low-latency (4.17 vs 0.53 ms). All claims are asserted at generation.
+- Evidence:
+  - pytest: 159 pass. `test_packet_trace.py` checks:
+    - FCTs and counters are identical with tracing on;
+    - every hop uses a circuit that is up;
+    - low-latency packets are conserved per relay rack (in − out = trims);
+    - source sends = packets + retransmissions;
+    - trims, NACKs, retransmissions and RotorLB counts equal the simulator's counters;
+    - bulk hops = sent − requeued, and stored = indirect;
+    - delivered = payload reaching the final rack;
+    - queues start and end empty.
+  - Node: 70 pass. Opera D rack panel rows and port table equal the snapshots, the queued
+    series equals the snapshot totals, and the FCT chart reveals each flow exactly at completion.
+  - Headless-Chrome screenshots of Opera D (slices 2, 7, 48), Opera A, and RotorNet scenario 3
+    (unchanged).
+- Left: Godwin's sign-off. Then PLAN 4.2 (teaching scenarios; Opera D covers part of its
+  scenario 2).
