@@ -1,0 +1,7 @@
+# RotorNet Fig 8b/c: RotorLB throughput vs traffic density at N_R = 256, N_m = 8 (synthetic
+# traffic only; the commercial-trace markers need traffic heatmaps that are not published).
+# Reuses the RotorLB runs of experiments/rotornet/fig9_fig11 (same grid, same 4 cycles, cycle 4
+# measured as in the authors' PlotFig8bc.m); this script only adds the ideal packet switch
+# denominator per run (regenerated from each run's seed).
+source: fig9_fig11
+n_racks: 256

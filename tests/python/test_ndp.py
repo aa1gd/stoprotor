@@ -73,3 +73,39 @@ def test_long_flow_is_pull_clocked_near_line_rate(net):
     line = npkts * wire_ms(1500)
     assert len(r.fct) == 1 and totals(r)["rto_events"] == 0
     assert line <= r.fct.fct_ms.iloc[0] < line * 1.05
+
+
+
+def all_to_all(net, hosts_per_rack, **kw):
+    from rotortools.packet import run_packet
+    sch, rd = net
+    hosts = [r * 6 + i for r in range(24) for i in range(hosts_per_rack)]
+    pairs = [(s, d) for s in hosts for d in hosts if s // 6 != d // 6]
+    flows = pd.DataFrame({"src": [s for s, _ in pairs], "dst": [d for _, d in pairs],
+                          "size_bytes": 50_000, "start_ns": 10_000})
+    r = run_packet(sch, rd, flows, 100_000, 24, "40ms", **kw)
+    t = totals(r)
+    assert len(r.fct) == len(pairs), "every flow completes"
+    assert r.fct.bytes.sum() == 50_000 * len(pairs), "all bytes delivered"
+    assert t["trims"] > 0, "all-to-all must actually exercise trimming"
+    assert r.switch_drops == 0 and t["misrouted"] == 0 and t["no_route"] == 0
+    return r, t
+
+
+def test_all_to_all_without_rto_when_the_header_queue_holds_the_burst(net):
+    """PLAN 3.3 acceptance (static all-to-all): 2 hosts in each of 24 racks start a 50 KB flow
+    to each of the 46 hosts in other racks at the same instant (2208 flows; trims in the core
+    and at the receivers). With a 48 KB header/control queue per port, nothing is lost:
+    all bytes delivered, 0 header drops, 0 RTO stalls."""
+    r, t = all_to_all(net, 2, queue_high=48_000)
+    assert t["header_drops"] == 0 and t["rto_events"] == 0
+
+
+def test_all_to_all_with_paper_queues_recovers_lost_control_packets(net):
+    """Same burst (1 host per rack, 552 flows) with opera-sim's 12 KB header queue: when it
+    overflows, ACK/NACK/PULL packets are lost (opera-sim bounces them to the receiver, which
+    drops them; with its RTO compiled out such flows never finish). Our 1 ms RTO recovers them:
+    all bytes delivered; the RTO fires for under 10% of flows. See docs/deviations.md #12."""
+    r, t = all_to_all(net, 1)
+    assert t["header_drops"] > 0
+    assert 0 < t["rto_events"] < 0.1 * len(r.fct)

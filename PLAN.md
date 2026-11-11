@@ -18,9 +18,9 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.5 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ◐ 2.1 done |
-| 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.2 done, 3.3 awaiting sign-off |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
@@ -262,7 +262,7 @@ docs/papers/                 # the PDFs
   `STOPPED` rotor state.
 - **Accept when:** an 8-rack trace validates against the schema.
 
-### ☐ 1.6 RotorNet replication experiments
+### ☑ 1.6 RotorNet replication experiments
 - **Core:**
   - **Fig 8a:** throughput relative to an ideal packet switch versus traffic density for
     N_R = 16, N_m = 4. Plot one-hop, RotorLB, and the 3:1 fat tree. Compute the LP upper
@@ -326,7 +326,7 @@ docs/papers/                 # the PDFs
 
 ## Phase 3 — Opera in SST
 
-### ☐ 3.1 Opera topology and slice schedule
+### ☑ 3.1 Opera topology and slice schedule
 - **Deliverables:** `rotortools.topology.opera(N, u, seed)`. It does a random symmetric
   factorization of the N×N all-ones matrix into N matchings, assigns N/u matchings to
   each switch, randomizes their order, and builds the offset slice schedule. It also
@@ -338,7 +338,7 @@ docs/papers/                 # the PDFs
   - **Fig 4** (path-length CDF of Opera versus u = 7 expander versus 3:1 Clos) is
     reproduced from both our topology and the imported one.
 
-### ☐ 3.2 Packet mode
+### ☑ 3.2 Packet mode
 - **Deliverables:** links with 10 Gb/s rate and 500 ns delay, MTU packets, per-port
   12 KB queues plus header queues, strict priority for low-latency over bulk, and
   slice-aware routing tables. The tables hold, per slice, shortest paths that never use
@@ -349,6 +349,8 @@ docs/papers/                 # the PDFs
   - no packet is ever forwarded into a non-`ACTIVE` rotor.
 
 ### ☐ 3.3 Low-latency transport (NDP) — highest-risk step
+*Status: implemented; awaiting sign-off on deviation #12 (all-to-all and header-queue size).*
+
 - **Deliverables:** an NDP implementation in `Rack`/host logic:
   - receiver-driven PULL pacing;
   - packet trimming to headers when a queue is full;

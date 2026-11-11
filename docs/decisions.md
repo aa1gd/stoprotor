@@ -57,3 +57,30 @@ construction) and is unit-tested with `node --test` in the container (`nodejs` a
 `viz/app.js` only renders. `viz/package.json` (`"type": "module"`) lets Node load the same files the
 browser does. Colors follow the dataviz reference palette by *traffic category* across the whole UI:
 direct = blue, stored/second-hop = orange, new indirect = aqua (queues use the same mapping: L, N, H).
+
+## D11 (2026-11-10) — Our random Opera generator: cyclic factorization + random Kempe swaps
+The Opera paper (Sec 3.3) factors the N x N all-ones matrix into N symmetric matchings at random;
+the authors' Matlab uses a randomized recursive decomposition plus "graph lifting". We start from
+the cyclic factorization (matching c: i <-> c - i mod N, which covers every entry once incl. the
+diagonal = idle ports) and apply 20·N² random Kempe-chain swaps (swap two colors on one connected
+component of their union: always stays a valid factorization), then assign N/u matchings per switch
+at random and keep the best of a few realizations by mean path length. Without the swaps the
+relabeled cyclic construction is a dihedral Cayley graph with diameter 17 at N = 108; with them, the
+path-length CDF equals the authors' topology file to 0.001 (Fig 4). For exact comparisons we import
+the authors' file instead (`opera.load_opera_sim`).
+
+## D12 (2026-11-10) — Packet mode: per-slice source routing, per-rack route files
+As in opera-sim (label-switched paths), the first ToR picks the path for the current slice and the
+packet carries it. Slice k's paths avoid the switch reconfiguring at the end of slice k. Each Rack
+loads only its own routes (`rotorsim-routes 1`, ~140 kB per rack at 108 racks) instead of every rack
+holding the full ~15 MB table.
+
+## D13 (2026-11-10) — NDP: port opera-sim's packet sizing and composite queue
+Payload per packet = min(flow, 1500) B with a 64 B header on the wire, for every packet of the flow
+including the last (opera-sim NdpSrc); first window = 20 x 1500 B; pull pacer at one 1500 B packet
+time; composite queue 640:1500 B header:data WRR with random tail/arrival trimming. Chosen so step
+3.5's cross-check against opera-sim compares the same protocol.
+The 1 ms RTO (opera-sim compiles its RTO out: `rtx_timer_hook` returns unless
+`RESEND_ON_TIMEOUT`) is kept as a safety net, and its clock starts when a packet leaves the host
+NIC, not when it is queued there: in an all-to-all burst a host's NIC queue holds over a
+millisecond of first windows, which otherwise fired ~30,000 spurious timeouts.
