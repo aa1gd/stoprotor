@@ -3,6 +3,7 @@
 #define ROTORSIM_ROTORSWITCH_H
 
 #include "events.h"
+#include "jsonl.h"
 #include "schedule.h"
 
 #include <sst/core/component.h>
@@ -26,7 +27,9 @@ public:
     SST_ELI_DOCUMENT_PARAMS(
         { "id", "Switch index in the schedule file", "0" },
         { "schedule_file", "Path to a 'rotorsim-schedule 1' file", "" },
-        { "verbose", "0 = quiet, 1 = log state changes and drops", "0" })
+        { "verbose", "0 = quiet, 1 = log state changes and drops", "0" },
+        { "trace", "Write <outdir>/switch<id>.jsonl trace records (docs/trace-format.md)", "0" },
+        { "outdir", "Directory for trace output", "" })
 
     SST_ELI_DOCUMENT_PORTS(
         { "port%(racks)d", "Circuit port to rack <n> (connect to Rack.uplink<switch id>)",
@@ -56,6 +59,7 @@ private:
     SST::Link*              timer_ = nullptr;
     std::vector<SST::Link*> ports_;
 
+    json::Writer trace_;
     uint64_t n_forwarded_ = 0, n_dropped_ = 0, n_reconfig_ = 0;
     SST::Statistics::Statistic<uint64_t>* stat_forwarded_;
     SST::Statistics::Statistic<uint64_t>* stat_dropped_;

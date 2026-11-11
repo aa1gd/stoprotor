@@ -192,17 +192,19 @@ Goal: per-cycle equivalence with `RotorLB.m` (the authors' reference; RotorNet A
 - **A guard against stale routes.** If a packet reaches a rotor that's no longer
   `ACTIVE`, that's a routing bug, so it's counted and reported, never silently re-routed.
 
-## 8. Trace output (format fixed in step 1.5)
+## 8. Trace output (implemented in step 1.5; format: `docs/trace-format.md`)
 
-With `trace=1`, each component appends JSON lines to `<outdir>/<component>.jsonl`:
-- `{"t_ps":…, "type":"circuit", …}`
-- `{"type":"send", …}`
-- `{"type":"queue", …}`
-- `{"type":"rlb", …}`
-- `{"type":"flow_done", …}`
+With `trace=1` (and `outdir`), each component appends JSON lines:
+- **`switch<s>.jsonl`**: every phase change (state, matching, until) and every drop.
+- **`rack<r>.jsonl`**: queue snapshots (`slot_start`, `slot_end`), with `L`, `N`, and
+  RotorLB's held queue `H`, plus every `send` (`direct`, `second_hop`, `indirect`, `offer`,
+  `accept`).
 
-`rotortools.trace` merges these into one slot-indexed `trace.json` for the visualizer. A
-trace is for small runs only (8–16 racks).
+`rotortools.trace.build_trace()` merges these into one slot-indexed `trace.json` (schema v1)
+for the visualizer. A trace is for small runs only (8–16 racks).
+
+RotorLB merges held two-hop data into `N` at **slot end** (`onSlotEnd`), as `RotorLB.m`
+does, so that the snapshots are consistent: `N_start(k+1) = N_end(k) + H_end(k)`.
 
 ## 9. StopRotor hooks (Phase 5)
 

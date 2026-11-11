@@ -104,6 +104,22 @@ RotorLB::consumeChunks(int src, int dst, double bytes)
     if ( q.empty() ) chunks_.erase(it);
 }
 
+// RotorLB.m: queues{c,2}=queues{c,2}+queues{c,3} at the end of each slot: two-hop data received
+// this slot becomes forwardable next slot. Called at slot end (and defensively at slot start,
+// for schedules without a reconfiguration gap, where no slot-end notification exists).
+void
+RotorLB::mergeHeld()
+{
+    const int n = rack_->schedule().numRacks();
+    auto&     N = rack_->nonLocalQueue();
+    for ( int s = 0; s < n; s++ )
+        for ( int d = 0; d < n; d++ )
+            if ( hold_[s][d] != 0 ) {
+                N[s][d] += hold_[s][d];
+                hold_[s][d] = 0;
+            }
+}
+
 void
 RotorLB::onSlotStart(const std::vector<std::pair<int, int>>& circuits)
 {
@@ -111,14 +127,7 @@ RotorLB::onSlotStart(const std::vector<std::pair<int, int>>& circuits)
     auto&     L = rack_->localQueue();
     auto&     N = rack_->nonLocalQueue();
     slot_       = slotIndex();
-
-    // RotorLB.m: queues{c,2}=queues{c,2}+queues{c,3}  (last slot's arrivals become forwardable)
-    for ( int s = 0; s < n; s++ )
-        for ( int d = 0; d < n; d++ )
-            if ( hold_[s][d] != 0 ) {
-                N[s][d] += hold_[s][d];
-                hold_[s][d] = 0;
-            }
+    mergeHeld();
 
     circuits_ = circuits;
     uplink_of_peer_.clear();
@@ -280,13 +289,7 @@ void
 RotorLB::finish()
 {
     // Report two-hop data received in the final slot as stored (keeps byte accounting exact).
-    auto&     N = rack_->nonLocalQueue();
-    const int n = rack_->schedule().numRacks();
-    for ( int s = 0; s < n; s++ )
-        for ( int d = 0; d < n; d++ ) {
-            N[s][d] += hold_[s][d];
-            hold_[s][d] = 0;
-        }
+    mergeHeld();
     if ( rack_->outdir().empty() ) return;
     std::ofstream f(rack_->outdir() + "/rotorlb" + std::to_string(rack_->rackId()) + "_delay.csv");
     f.precision(17);

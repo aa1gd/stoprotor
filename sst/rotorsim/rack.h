@@ -12,6 +12,7 @@
 #define ROTORSIM_RACK_H
 
 #include "events.h"
+#include "jsonl.h"
 #include "policies.h"
 #include "rackContext.h"
 #include "schedule.h"
@@ -43,6 +44,7 @@ public:
         { "link_rate", "Rate of each uplink circuit", "10Gb/s" },
         { "report_interval", "Bucket width for received-bytes output (by send time); 0 = one bucket", "0ps" },
         { "outdir", "If set, write <outdir>/rack<id>_rx.csv and rack<id>_summary.csv", "" },
+        { "trace", "Write <outdir>/rack<id>.jsonl trace records (docs/trace-format.md)", "0" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
@@ -72,6 +74,8 @@ public:
     uint64_t        nowPs() const override;
     SST::Output&    out() override { return getSimulationOutput(); }
     const std::string& outdir() const override { return outdir_; }
+    bool            tracing() const override { return trace_.isOpen(); }
+    void            trace(const std::string& body) override;
     double          circuitBytes(int uplink) const override;
     std::vector<double>&              localQueue() override { return L_; }
     std::vector<std::vector<double>>& nonLocalQueue() override { return N_; }
@@ -84,6 +88,7 @@ private:
     void onData(DataEvent* de, int uplink);
     void sendProbes(const CircuitEvent* ce, int uplink);
     void writeOutputs();
+    void traceQueues(const char* type);
 
     int      id_ = 0;
     int      verbose_ = 0;
@@ -101,6 +106,9 @@ private:
     uint64_t slot_start_ps_       = UINT64_MAX;
     int      slot_reports_        = 0;
     std::vector<std::pair<int, int>> slot_circuits_;
+    uint64_t slot_end_ps_   = UINT64_MAX; // same, for lockstep RECONFIGURING (slot end)
+    int      end_reports_   = 0;
+    json::Writer trace_;
 
     std::vector<double>              L_;
     std::vector<std::vector<double>> N_;

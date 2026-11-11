@@ -20,6 +20,12 @@ RotorSwitch::RotorSwitch(SST::ComponentId_t id, SST::Params& params) : SST::Comp
         getSimulationOutput().fatal(CALL_INFO, 1, "RotorSwitch %d: id not in schedule (%d switches)\n", id_,
             schedule_.numSwitches());
 
+    if ( params.find<bool>("trace", false) ) {
+        std::string outdir = params.find<std::string>("outdir", "");
+        if ( outdir.empty() ) getSimulationOutput().fatal(CALL_INFO, 1, "RotorSwitch %d: trace=1 needs outdir\n", id_);
+        trace_.open(outdir + "/switch" + std::to_string(id_) + ".jsonl");
+    }
+
     ports_.resize(schedule_.numRacks(), nullptr);
     for ( int r = 0; r < schedule_.numRacks(); r++ ) {
         std::string name = "port" + std::to_string(r);
@@ -59,6 +65,9 @@ RotorSwitch::enterPhase(const Phase& p)
     if ( verbose_ )
         getSimulationOutput().output("t=%" PRIu64 " ps  switch %d: %s matching %d until %" PRIu64 " ps\n", nowPs(),
             id_, toString(p.state), p.matching, p.end_ps);
+    trace_.write(nowPs(), "\"switch\":" + json::num(id_) + ",\"type\":\"phase\",\"state\":" +
+                              json::str(toString(p.state)) + ",\"matching\":" + json::num(p.matching) +
+                              ",\"until_ps\":" + json::num(p.end_ps));
     for ( int r = 0; r < static_cast<int>(ports_.size()); r++ ) {
         if ( !ports_[r] ) continue;
         int peer = (p.state == CircuitState::RECONFIGURING) ? -1 : match[r];
@@ -81,6 +90,7 @@ RotorSwitch::handleData(SST::Event* ev, int port)
     if ( peer < 0 || !ports_[peer] ) {
         n_dropped_++;
         stat_dropped_->addData(1);
+        trace_.write(nowPs(), "\"switch\":" + json::num(id_) + ",\"type\":\"drop\",\"from\":" + json::num(port));
         if ( verbose_ )
             getSimulationOutput().output("t=%" PRIu64 " ps  switch %d: DROP from rack %d (%s, matching %d)\n",
                 nowPs(), id_, port, toString(phase_.state), phase_.matching);

@@ -71,6 +71,10 @@ public:
     // same instant. `circuits` = (uplink, peer) for each up circuit, sorted by peer index
     // (RotorLB.m's `con = find(m{b}(c,:))` order). Called after the per-uplink onCircuitUp()s.
     virtual void onSlotStart(const std::vector<std::pair<int, int>>& circuits) { (void)circuits; }
+    // Lockstep schedules: every switch has just started reconfiguring (end of the slot).
+    virtual void onSlotEnd() {}
+    // Two-hop data received this slot, not yet forwardable ([src][dst]); nullptr if none.
+    virtual const std::vector<std::vector<double>>* held() const { return nullptr; }
     // A data/control event arrived that is not final delivery to this rack. Return true if
     // consumed (the policy then owns `ev` and must delete it); false = misdelivered.
     virtual bool onReceive(DataEvent* ev, int uplink)
@@ -126,6 +130,8 @@ public:
     void onSlotStart(const std::vector<std::pair<int, int>>& circuits) override;
     bool onReceive(DataEvent* ev, int uplink) override;
     void finish() override;
+    void onSlotEnd() override { mergeHeld(); }
+    const std::vector<std::vector<double>>* held() const override { return &hold_; }
 
 private:
     struct Chunk
@@ -133,6 +139,7 @@ private:
         int64_t slot;  // slot in which the first hop arrived here
         double  bytes;
     };
+    void     mergeHeld();
     void     allocateAndAccept();
     void     forwardIndirect();
     void     consumeChunks(int src, int dst, double bytes);

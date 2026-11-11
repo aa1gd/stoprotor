@@ -23,6 +23,7 @@ p.add_argument("--outdir", required=True)
 p.add_argument("--bulk", choices=sorted(BULK), default="direct")
 p.add_argument("--link-rate", default="10Gb/s")
 p.add_argument("--verbose", type=int, default=0)
+p.add_argument("--trace", type=int, default=0, help="1 = write JSONL trace records to outdir")
 a = p.parse_args(sys.argv[1:])
 
 sched = read_schedule(a.schedule)
@@ -36,13 +37,14 @@ sst.setProgramOption("stop-at", f"{a.cycles * cycle_ns}ns")
 switches = []
 for s in range(len(sched.switches)):
     sw = sst.Component(f"switch{s}", "rotorsim.RotorSwitch")
-    sw.addParams({"id": s, "schedule_file": a.schedule})
+    sw.addParams({"id": s, "schedule_file": a.schedule, "trace": a.trace, "outdir": a.outdir})
     switches.append(sw)
 
 for r in range(sched.n_racks):
     rack = sst.Component(f"rack{r}", "rotorsim.Rack")
     rack.addParams({"id": r, "schedule_file": a.schedule, "link_rate": a.link_rate,
-                    "report_interval": f"{cycle_ns}ns", "outdir": a.outdir, "verbose": a.verbose})
+                    "report_interval": f"{cycle_ns}ns", "outdir": a.outdir, "verbose": a.verbose,
+                    "trace": a.trace})
     traffic = rack.setSubComponent("traffic", "rotorsim.DemandMatrixTraffic")
     traffic.addParams({"demand_file": a.demand})
     rack.setSubComponent("bulk", BULK[a.bulk])

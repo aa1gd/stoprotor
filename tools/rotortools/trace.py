@@ -1,0 +1,203 @@
+"""Build, validate, and generate `rotorsim-trace` files for the visualizer (PLAN 1.5).
+
+Format: docs/trace-format.md (schema: docs/trace-format.schema.json).
+
+Simulation components write JSON lines (out/rack<r>.jsonl, out/switch<s>.jsonl) when run with
+trace=1. `build_trace()` merges them into one slot-indexed document. A step is one RotorNet
+matching slot.
+
+CLI (inside the container):
+    python3 -m rotortools.trace --racks 8 --switches 4 --demand permutation:1 \
+        --bulk rotorlb --cycles 3 -o trace.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from rotortools import __version__
+from rotortools import demand as dm
+from rotortools import topology as tp
+from rotortools.fluid import FluidResult, run_fluid
+from rotortools.schedule import Schedule
+
+FORMAT = "rotorsim-trace"
+VERSION = 1
+REPO = Path(__file__).resolve().parents[2]
+SCHEMA_PATH = REPO / "docs" / "trace-format.schema.json"
+TRANSFER_KINDS = ("direct", "second_hop", "indirect")
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _parts(vec: list[float]) -> list[list[float]]:
+    return [[i, b] for i, b in enumerate(vec) if b]
+
+
+def build_trace(result: FluidResult, schedule: Schedule, description: str = "",
+                demand: np.ndarray | None = None) -> dict:
+    """Merge a traced fluid RotorNet run into one `rotorsim-trace` v1 document."""
+    out = Path(result.workdir) / "out"
+    sw0 = schedule.switches[0]
+    dwell_ps = sw0.dwell_ns * 1000
+    n_m = len(sw0.matchings)
+    n_steps = result.cycles * n_m
+    n_racks, n_sw = schedule.n_racks, len(schedule.switches)
+    circuit_bytes = result.link_rate_bps / 8 * (sw0.dwell_ns - sw0.reconfig_ns) * 1e-9
+
+    def step_of(t_ps: int) -> int:
+        return t_ps // dwell_ps
+
+    steps = [{
+        "index": k, "cycle": k // n_m, "slot_in_cycle": k % n_m,
+        "t_start_ns": k * sw0.dwell_ns, "t_active_end_ns": k * sw0.dwell_ns + sw0.dwell_ns - sw0.reconfig_ns,
+        "t_end_ns": (k + 1) * sw0.dwell_ns,
+        "switches": [], "transfers": [], "rlb": [], "drops": [],
+        "queues": {"start": [], "end": []},
+        "delivered": [0.0] * n_racks,
+    } for k in range(n_steps)]
+
+    for s in range(n_sw):
+        for rec in _read_jsonl(out / f"switch{s}.jsonl"):
+            k = step_of(rec["t_ps"])
+            if k >= n_steps:
+                continue
+            if rec["type"] == "phase" and rec["state"] in ("ACTIVE", "STOPPED"):
+                peer = schedule.switches[s].matchings[rec["matching"]]
+                steps[k]["switches"].append({
+                    "id": s, "state": rec["state"], "matching": rec["matching"],
+                    "pairs": [[a, b] for a, b in enumerate(peer) if b > a]})
+            elif rec["type"] == "drop":
+                steps[k]["drops"].append({"switch": s, "from": rec["from"]})
+
+    for r in range(n_racks):
+        for rec in _read_jsonl(out / f"rack{r}.jsonl"):
+            k = step_of(rec["t_ps"])
+            if k >= n_steps:
+                continue
+            st = steps[k]
+            if rec["type"] in ("slot_start", "slot_end"):
+                q = {"rack": r, "L": rec["L"], "N": rec["N"]}
+                if "H" in rec:
+                    q["H"] = rec["H"]
+                st["queues"]["start" if rec["type"] == "slot_start" else "end"].append(q)
+            elif rec["type"] == "send" and rec["kind"] in TRANSFER_KINDS:
+                t = {"switch": rec["switch"], "from": r, "to": rec["to"], "kind": rec["kind"],
+                     "bytes": rec["bytes"]}
+                if rec["kind"] == "second_hop":
+                    t["parts"] = _parts(rec["vec"])          # [original source, bytes]
+                    t["via"] = r
+                elif rec["kind"] == "indirect":
+                    t["parts"] = _parts(rec["vec"])          # [final destination, bytes]
+                    t["via"] = rec["to"]
+                st["transfers"].append(t)
+                if rec["kind"] != "indirect":
+                    st["delivered"][rec["to"]] += rec["bytes"]
+            elif rec["type"] == "send" and rec["kind"] == "offer":
+                st["rlb"].append({"kind": "offer", "switch": rec["switch"], "from": r, "to": rec["to"],
+                                  "L": rec["vec"][:-1], "capacity": rec["vec"][-1]})
+            elif rec["type"] == "send" and rec["kind"] == "accept":
+                st["rlb"].append({"kind": "accept", "switch": rec["switch"], "from": r, "to": rec["to"],
+                                  "alloc": rec["vec"]})
+
+    capacity = n_racks * n_sw * circuit_bytes
+    for st in steps:
+        st["switches"].sort(key=lambda x: x["id"])
+        for key in ("start", "end"):
+            st["queues"][key].sort(key=lambda x: x["rack"])
+        st["transfers"].sort(key=lambda t: (TRANSFER_KINDS.index(t["kind"]), t["from"], t["to"]))
+        st["rlb"].sort(key=lambda x: (x["kind"] != "offer", x["from"], x["to"]))
+        st["throughput_active"] = sum(st["delivered"]) / capacity
+
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "meta": {
+            "network": "rotornet", "mode": "fluid", "step": "slot",
+            "description": description, "generator": f"rotortools {__version__}",
+            "n_racks": n_racks, "n_switches": n_sw, "n_m": n_m, "cycles": result.cycles,
+            "slot_ns": sw0.dwell_ns, "reconfig_ns": sw0.reconfig_ns,
+            "link_rate_bps": result.link_rate_bps, "circuit_bytes": circuit_bytes,
+            "bulk": result.bulk, "units": "bytes",
+        },
+        "schedule": {"switches": [
+            {"id": s, "dwell_ns": sw.dwell_ns, "reconfig_ns": sw.reconfig_ns,
+             "offset_ns": sw.offset_ns, "matchings": sw.matchings}
+            for s, sw in enumerate(schedule.switches)]},
+        "demand": demand.tolist() if demand is not None else None,
+        "steps": steps,
+    }
+
+
+def validate(trace: dict) -> None:
+    """Raise jsonschema.ValidationError if `trace` does not match the v1 schema."""
+    import jsonschema
+    schema = json.loads(SCHEMA_PATH.read_text())
+    jsonschema.validate(trace, schema)
+
+
+def parse_demand(spec: str, n: int, amount: float) -> np.ndarray:
+    """'uniform' | 'permutation[:shift]' | 'random:<n_flows>:<seed>' | 'file:<csv>'."""
+    kind, *args = spec.split(":")
+    if kind == "uniform":
+        return dm.uniform(n, amount)
+    if kind == "permutation":
+        return dm.permutation(n, int(args[0]) if args else 1, amount)
+    if kind == "random":
+        return dm.random_binary(n, int(args[0]), int(args[1]), amount)
+    if kind == "file":
+        return np.loadtxt(args[0], delimiter=",")
+    raise ValueError(f"unknown demand spec {spec!r}")
+
+
+def make_trace(n_racks: int | None, n_switches: int | None, demand: str, bulk: str, cycles: int,
+               slot_ns: int = 100_000, reconfig_ns: int = 10_000, amount_slots: float = 3.0,
+               crossover16: bool = False, seed: int | None = None, description: str = "") -> dict:
+    """Run a small traced fluid RotorNet simulation and return the merged trace.
+    `amount_slots`: demand per nonzero pair, in circuit-slots (multiples of the bytes one
+    circuit carries in one slot); finite amounts make queues visibly drain."""
+    layout = tp.crossover16_layout() if crossover16 else tp.rotornet_layout(n_racks, n_switches, seed)
+    sched = tp.to_schedule(layout, slot_ns, reconfig_ns)
+    circuit = 10e9 / 8 * (slot_ns - reconfig_ns) * 1e-9
+    d = parse_demand(demand, layout.n_racks, amount_slots * circuit)
+    res = run_fluid(sched, d, cycles=cycles, bulk=bulk, trace=True)
+    desc = description or (f"{layout.n_racks} racks, {layout.n_switches} switches, demand {demand} "
+                           f"x {amount_slots} circuit-slots, bulk {bulk}, {cycles} cycles")
+    return build_trace(res, sched, desc, d)
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description="Simulate a small RotorNet and write a visualizer trace.")
+    p.add_argument("--racks", type=int)
+    p.add_argument("--switches", type=int)
+    p.add_argument("--crossover16", action="store_true")
+    p.add_argument("--seed", type=int)
+    p.add_argument("--demand", default="permutation:1",
+                   help="uniform | permutation[:shift] | random:<n_flows>:<seed> | file:<csv>")
+    p.add_argument("--amount", type=float, default=3.0, help="demand per pair, in circuit-slots")
+    p.add_argument("--bulk", choices=["direct", "rotorlb"], default="rotorlb")
+    p.add_argument("--cycles", type=int, default=3)
+    p.add_argument("--slot-ns", type=int, default=100_000)
+    p.add_argument("--reconfig-ns", type=int, default=10_000)
+    p.add_argument("--description", default="")
+    p.add_argument("-o", "--output", required=True)
+    a = p.parse_args(argv)
+    if not a.crossover16 and not (a.racks and a.switches):
+        p.error("--racks and --switches are required unless --crossover16")
+    tr = make_trace(a.racks, a.switches, a.demand, a.bulk, a.cycles, a.slot_ns, a.reconfig_ns,
+                    a.amount, a.crossover16, a.seed, a.description)
+    validate(tr)
+    Path(a.output).write_text(json.dumps(tr, separators=(",", ":")))
+    print(f"wrote {a.output}: {len(tr['steps'])} steps, "
+          f"{Path(a.output).stat().st_size / 1024:.1f} KiB (schema v{VERSION} valid)")
+
+
+if __name__ == "__main__":
+    main()

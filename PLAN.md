@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.4 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.5 done |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -248,7 +248,7 @@ docs/papers/                 # the PDFs
     Use the crossover-16 matchings and identical demand matrices: uniform, permutation,
     and random binary matrices at several densities. Add this as a regression test.
 
-### ☐ 1.5 Trace output for the visualizer
+### ☑ 1.5 Trace output for the visualizer
 - **Deliverables:** `docs/trace-format.md` (versioned JSON schema) and `trace=1` support
   in the components (per-component JSONL output, merged into a slot-indexed
   `trace.json` by `rotortools.trace`).
