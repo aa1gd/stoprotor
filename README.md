@@ -39,6 +39,14 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # once per terminal
 Tip: for faster compiles, clone the repo inside the WSL2 filesystem (e.g. `\\wsl$\Ubuntu\home\...`)
 and use `scripts/dev.sh` from a WSL shell; bind mounts from `C:\` are slower.
 
+### Visualizer (step through a simulation slot by slot)
+```bash
+scripts/dev.sh viz            # Windows: .\scripts\dev.ps1 viz
+```
+Then open http://localhost:8080. Pick a scenario from the dropdown, or "Open trace…" for any
+`rotorsim-trace` file (`python3 -m rotortools.trace ... -o my.trace.json`, see
+[`docs/trace-format.md`](docs/trace-format.md)). Keys: ←/→ step, space play, Home/End.
+
 ### Optional: SST-elements
 `scripts/dev.sh build --with-elements` (or `.\scripts\dev.ps1 build -WithElements`) also builds
 SST-elements 16.0.0 (merlin, etc.). Our own simulator does not need it, and it adds a long compile.
