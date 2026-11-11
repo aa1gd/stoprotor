@@ -24,4 +24,8 @@ echo "### rotorsim: our SST element library skeleton (2-4 racks, ~1 s)"
 bash tests/rotorsim/run.sh
 
 echo
+echo "### experiments: every experiment script in --quick mode (~15 s, temp output)"
+bash tests/experiments/run.sh
+
+echo
 echo "ALL TESTS PASSED"
