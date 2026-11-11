@@ -1,5 +1,9 @@
 #include "rack.h"
 
+#include <sst/core/unitAlgebra.h>
+
+#include <fstream>
+#include <numeric>
 #include <string>
 
 namespace rotorsim {
@@ -12,7 +16,9 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
 {
     id_         = params.find<int>("id", 0);
     verbose_    = params.find<int>("verbose", 0);
+    probes_     = params.find<bool>("probes", false);
     late_probe_ = params.find<bool>("late_probe", false);
+    outdir_     = params.find<std::string>("outdir", "");
     std::string path = params.find<std::string>("schedule_file", "");
     try {
         schedule_ = Schedule::load(path);
@@ -24,6 +30,17 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
         getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: id not in schedule (%d racks)\n", id_,
             schedule_.numRacks());
 
+    SST::UnitAlgebra rate = params.find<SST::UnitAlgebra>("link_rate", "10Gb/s");
+    if ( rate.hasUnits("b/s") ) rate_Bps_ = rate.getDoubleValue() / 8.0;
+    else if ( rate.hasUnits("B/s") ) rate_Bps_ = rate.getDoubleValue();
+    else getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: link_rate needs units b/s or B/s\n", id_);
+    SST::UnitAlgebra rep = params.find<SST::UnitAlgebra>("report_interval", "0ps");
+    report_ps_ = static_cast<uint64_t>(rep.getDoubleValue() * 1e12 + 0.5);
+
+    const int n = schedule_.numRacks();
+    L_.assign(n, 0.0);
+    N_.assign(n, std::vector<double>(n, 0.0));
+
     uplinks_.resize(schedule_.numSwitches(), nullptr);
     for ( int s = 0; s < schedule_.numSwitches(); s++ ) {
         std::string name = "uplink" + std::to_string(s);
@@ -31,6 +48,13 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
         uplinks_[s] = configureLink(name, getTimeConverter("1ps"),
             new SST::Event::Handler<Rack, &Rack::handleUplink, int>(this, s));
     }
+
+    RackContext* ctx = this;
+    traffic_ = loadUserSubComponent<TrafficSource>("traffic", SST::ComponentInfo::SHARE_NONE, ctx);
+    bulk_    = loadUserSubComponent<BulkPolicy>("bulk", SST::ComponentInfo::SHARE_NONE, ctx);
+    if ( !bulk_ )
+        bulk_ = loadAnonymousSubComponent<BulkPolicy>(
+            "rotorsim.DirectOnly", "bulk", 0, SST::ComponentInfo::SHARE_NONE, params, ctx);
 
     stat_circuits_up_ = registerStatistic<uint64_t>("circuits_up");
     stat_probes_rx_   = registerStatistic<uint64_t>("probes_rx");
@@ -44,6 +68,35 @@ Rack::nowPs() const
 }
 
 void
+Rack::setup()
+{
+    if ( traffic_ ) traffic_->start();
+}
+
+double
+Rack::circuitBytes(int uplink) const
+{
+    const SwitchSchedule& sw = schedule_.sw(uplink);
+    return rate_Bps_ * static_cast<double>(sw.dwell_ps - sw.reconfig_ps) * 1e-12;
+}
+
+void
+Rack::enqueueLocal(int dst, double bytes)
+{
+    L_.at(dst) += bytes;
+    injected_ += bytes;
+}
+
+void
+Rack::send(int uplink, DataEvent* ev)
+{
+    if ( !uplinks_.at(uplink) )
+        getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: send on unconnected uplink %d\n", id_, uplink);
+    if ( ev->kind == DataEvent::DATA ) tx_data_ += ev->bytes;
+    uplinks_[uplink]->send(ev);
+}
+
+void
 Rack::handleUplink(SST::Event* ev, int uplink)
 {
     if ( auto* ce = dynamic_cast<CircuitEvent*>(ev) ) {
@@ -52,7 +105,6 @@ Rack::handleUplink(SST::Event* ev, int uplink)
     }
     else if ( auto* de = dynamic_cast<DataEvent*>(ev) ) {
         onData(de, uplink);
-        delete de;
     }
     else {
         getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: unknown event type on uplink %d\n", id_, uplink);
@@ -62,12 +114,10 @@ Rack::handleUplink(SST::Event* ev, int uplink)
 void
 Rack::onCircuit(CircuitEvent* ce, int uplink)
 {
-    // The notification left the switch at the start of the phase and spent one link latency in
-    // flight; check it against what our own schedule copy says for that phase.
-    Phase p          = schedule_.phaseAt(uplink, ce->until_ps - 1);
-    int   expect_peer = (p.state == CircuitState::ACTIVE)
-                            ? schedule_.sw(uplink).matchings[p.matching][id_]
-                            : -1;
+    // The notification left the switch at the start of the phase; check it against our own
+    // schedule copy for that phase.
+    Phase p           = schedule_.phaseAt(uplink, ce->until_ps - 1);
+    int   expect_peer = (p.state == CircuitState::ACTIVE) ? schedule_.sw(uplink).matchings[p.matching][id_] : -1;
     if ( ce->switch_id != uplink || p.matching != ce->matching_index || p.state != ce->circuitState() ||
          expect_peer != ce->peer ) {
         n_mismatch_++;
@@ -79,10 +129,19 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
         getSimulationOutput().output("t=%" PRIu64 " ps  rack %d uplink %d: %s peer %d\n", nowPs(), id_, uplink,
             toString(ce->circuitState()), ce->peer);
 
-    if ( ce->circuitState() != CircuitState::ACTIVE || ce->peer < 0 ) return;
+    if ( ce->circuitState() != CircuitState::ACTIVE || ce->peer < 0 ) {
+        bulk_->onCircuitDown(uplink);
+        return;
+    }
     n_circuits_up_++;
     stat_circuits_up_->addData(1);
+    if ( probes_ ) sendProbes(ce, uplink);
+    bulk_->onCircuitUp(uplink, ce->peer, ce->until_ps);
+}
 
+void
+Rack::sendProbes(const CircuitEvent* ce, int uplink)
+{
     auto probe = [&](uint64_t delay_ps) {
         auto* d       = new DataEvent();
         d->kind       = DataEvent::PROBE;
@@ -94,39 +153,70 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
         n_probes_tx_++;
     };
     probe(0);
-    // Skeleton drop-path test: leave just before the circuit goes down so the probe reaches the
-    // switch (one link latency later) during reconfiguration and must be dropped.
+    // Drop-path test: leave just before the circuit goes down so the probe reaches the switch
+    // (one link latency later) during reconfiguration and must be dropped.
     if ( late_probe_ && ce->until_ps > nowPs() + kLateProbeLeadPs ) probe(ce->until_ps - nowPs() - kLateProbeLeadPs);
 }
 
 void
 Rack::onData(DataEvent* de, int uplink)
 {
-    if ( de->dst_rack != id_ ) {
-        n_misdelivered_++;
-        getSimulationOutput().output("Rack %d: misdelivered event for rack %d on uplink %d\n", id_, de->dst_rack,
-            uplink);
-        return;
-    }
-    if ( de->kind == DataEvent::PROBE ) {
+    if ( de->dst_rack == id_ && de->kind == DataEvent::PROBE ) {
         n_probes_rx_++;
         stat_probes_rx_->addData(1);
         probes_from_[de->src_rack]++;
-        if ( verbose_ )
-            getSimulationOutput().output("t=%" PRIu64 " ps  rack %d: probe from rack %d via switch %d\n", nowPs(), id_,
-                de->src_rack, uplink);
+        delete de;
+        return;
     }
+    if ( de->dst_rack == id_ && de->kind == DataEvent::DATA ) {
+        rx_data_ += de->bytes;
+        const uint64_t interval = report_ps_ ? de->created_ps / report_ps_ : 0;
+        rx_by_interval_src_[{ interval, de->src_rack }] += de->bytes;
+        if ( verbose_ )
+            getSimulationOutput().output("t=%" PRIu64 " ps  rack %d: %.0f B from rack %d via switch %d\n", nowPs(),
+                id_, de->bytes, de->src_rack, uplink);
+        delete de;
+        return;
+    }
+    if ( bulk_->onReceive(de, uplink) ) return; // policy took ownership (two-hop data, control)
+    n_misdelivered_++;
+    getSimulationOutput().output("Rack %d: misdelivered event (kind %d) for rack %d on uplink %d\n", id_, de->kind,
+        de->dst_rack, uplink);
+    delete de;
+}
+
+void
+Rack::writeOutputs()
+{
+    if ( outdir_.empty() ) return;
+    {
+        std::ofstream f(outdir_ + "/rack" + std::to_string(id_) + "_rx.csv");
+        f << "interval,src,bytes\n";
+        f.precision(17);
+        for ( auto& [key, bytes] : rx_by_interval_src_ )
+            f << key.first << "," << key.second << "," << bytes << "\n";
+    }
+    double queued_L = std::accumulate(L_.begin(), L_.end(), 0.0);
+    double queued_N = 0;
+    for ( auto& row : N_ )
+        queued_N = std::accumulate(row.begin(), row.end(), queued_N);
+    std::ofstream f(outdir_ + "/rack" + std::to_string(id_) + "_summary.csv");
+    f.precision(17);
+    f << "rack,injected,tx_data,rx_data,queued_local,queued_nonlocal,circuits_up,mismatches,misdelivered\n"
+      << id_ << "," << injected_ << "," << tx_data_ << "," << rx_data_ << "," << queued_L << "," << queued_N << ","
+      << n_circuits_up_ << "," << n_mismatch_ << "," << n_misdelivered_ << "\n";
 }
 
 void
 Rack::finish()
 {
+    writeOutputs();
     std::string from;
     for ( auto& [src, n] : probes_from_ )
         from += (from.empty() ? "" : ",") + std::to_string(src) + ":" + std::to_string(n);
     getSimulationOutput().output("ROTORSIM rack %d: circuits_up=%" PRIu64 " probes_tx=%" PRIu64 " probes_rx=%" PRIu64
-                                 " from={%s} mismatches=%" PRIu64 " misdelivered=%" PRIu64 "\n",
-        id_, n_circuits_up_, n_probes_tx_, n_probes_rx_, from.c_str(), n_mismatch_, n_misdelivered_);
+                                 " from={%s} mismatches=%" PRIu64 " misdelivered=%" PRIu64 " rx_bytes=%.0f\n",
+        id_, n_circuits_up_, n_probes_tx_, n_probes_rx_, from.c_str(), n_mismatch_, n_misdelivered_, rx_data_);
 }
 
 } // namespace rotorsim
