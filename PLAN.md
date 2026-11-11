@@ -20,7 +20,7 @@
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ◐ 2.1 done |
-| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.2 done |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.2 done, 3.3 awaiting sign-off |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
@@ -349,6 +349,8 @@ docs/papers/                 # the PDFs
   - no packet is ever forwarded into a non-`ACTIVE` rotor.
 
 ### ☐ 3.3 Low-latency transport (NDP) — highest-risk step
+*Status: implemented; awaiting sign-off on deviation #12 (all-to-all and header-queue size).*
+
 - **Deliverables:** an NDP implementation in `Rack`/host logic:
   - receiver-driven PULL pacing;
   - packet trimming to headers when a queue is full;
