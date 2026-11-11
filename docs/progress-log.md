@@ -170,3 +170,36 @@ Format:
 - **Follow-ups:**
   - Phase 0 is complete apart from the optional 0.6 (CI and prebuilt image).
   - Next step: P1.1 (rotorsim design note and SST element skeleton).
+
+## 2026-11-10 — P1.1 Design note and element-library skeleton (awaiting review)
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.1-rotorsim-skeleton` (left open for design review)
+- **Done:**
+  - `docs/design/rotorsim.md`: components, wiring, time model, schedule format, events,
+    rack internals, fluid-mode RotorLB semantics mapped line by line to `RotorLB.m`,
+    packet mode, trace, StopRotor hooks, parameters, test plan, and 3 open questions.
+  - `sst/rotorsim/`:
+    - `Schedule` parser and validator;
+    - `RotorSwitch` (timeline from the schedule, `CircuitEvent`s to racks, bufferless
+      forwarding, drops when not `ACTIVE`, SST statistics);
+    - `Rack` skeleton (sends a probe on each circuit-up, cross-checks switch notifications
+      against its own schedule copy);
+    - `DataEvent` and `CircuitEvent`.
+  - `tools/rotortools/schedule.py`: reads and writes the schedule format.
+  - `configs/test/`: 4 schedules and the `rotor_smoke.py` SST config.
+  - `tests/rotorsim/run.sh` (in `run_all.sh`) and `tests/python/test_schedule.py`.
+- **Evidence:** all suites pass, including 23 pytest tests. The rotorsim scenarios take
+  0.6 s and cover:
+  - 2 racks, 1 switch over 350 µs: circuit-ups at 0, 100, 200, 300 µs; 4 probes each;
+    every late probe dropped during the 3 reconfigurations; 0 mismatches between switch
+    notifications and rack schedule copies;
+  - 4 racks over K4's 3 matchings for 2 cycles: each rack hears each peer exactly twice,
+    with no drops;
+  - 2 staggered switches (Opera-style offset): 0 mismatches and no drops;
+  - an asymmetric matching, rejected by both the Python and the C++ validators.
+- **Findings:**
+  - SST 16 puts `Statistic<T>` in `SST::Statistics`.
+  - The SST Python config can import `rotortools`, because `PYTHONPATH` is honored.
+- **Follow-ups:**
+  - Godwin or Isabel to review the design note, especially the §12 questions.
+  - After approval, P1.2 (RotorNet matching and schedule generators).

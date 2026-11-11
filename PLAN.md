@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1 awaiting design review |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -213,6 +213,9 @@ docs/papers/                 # the PDFs
   `sst/rotorsim/` with `Rack` and `RotorSwitch` stubs that build and register.
 - **Accept when:** the design note is reviewed by a human (the PR is approved), and a
   2-rack, 1-switch SST config runs to completion.
+- **Status:** implemented; awaiting design review. The 2-rack, 1-switch run passes
+  (`tests/rotorsim/run.sh`), along with 4-rack, staggered-switch, and invalid-schedule
+  cases.
 
 ### ☐ 1.2 RotorNet matching and schedule generator
 - **Deliverables:** `rotortools.topology.rotornet(N_R, N_sw)`, which produces `N_R − 1`
