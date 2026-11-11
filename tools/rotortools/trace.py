@@ -180,6 +180,41 @@ def make_trace(n_racks: int | None, n_switches: int | None, demand: str, bulk: s
     return build_trace(res, sched, desc, d)
 
 
+def make_rotornet_schedule_trace(layout: "tp.RotorNetLayout", slot_ns: int, reconfig_ns: int, cycles: int = 2,
+                                 description: str = "", link_rate_bps: float = 10e9) -> dict:
+    """Schedule-only RotorNet trace: one step per slot, no traffic (the connections view). Every
+    switch holds matching `slot` of its list and all switches reconfigure together in the last
+    `reconfig_ns` of the slot (RotorNet Fig 3), so no switch is marked RECONFIGURING. An idle
+    switch (padding when the matchings do not fill every switch) has no pairs."""
+    sched = tp.to_schedule(layout, slot_ns, reconfig_ns)
+    n, n_m = layout.n_racks, layout.n_m
+    steps = []
+    for k in range(cycles * n_m):
+        kk = k % n_m
+        sws = [{"id": s, "state": "ACTIVE", "matching": kk,
+                "pairs": [[a, b] for a, b in enumerate(sw[kk]) if b > a]} for s, sw in enumerate(layout.per_switch)]
+        steps.append({"index": k, "cycle": k // n_m, "slot_in_cycle": kk,
+                      "t_start_ns": k * slot_ns, "t_active_end_ns": (k + 1) * slot_ns - reconfig_ns,
+                      "t_end_ns": (k + 1) * slot_ns, "switches": sws, "transfers": [], "rlb": [], "drops": [],
+                      "queues": {"start": [], "end": []}, "delivered": [0.0] * n, "throughput_active": 0.0})
+    return {
+        "format": FORMAT, "version": VERSION,
+        "meta": {
+            "network": "rotornet", "mode": "schedule", "step": "slot",
+            "description": description, "generator": f"rotortools {__version__}",
+            "n_racks": n, "n_switches": layout.n_switches, "n_m": n_m, "cycles": cycles,
+            "slot_ns": slot_ns, "reconfig_ns": reconfig_ns, "link_rate_bps": link_rate_bps,
+            "circuit_bytes": link_rate_bps / 8 * (slot_ns - reconfig_ns) * 1e-9,
+            "bulk": "rotorlb", "units": "bytes",
+        },
+        "schedule": {"switches": [
+            {"id": s, "dwell_ns": sw.dwell_ns, "reconfig_ns": sw.reconfig_ns, "offset_ns": sw.offset_ns,
+             "matchings": sw.matchings} for s, sw in enumerate(sched.switches)]},
+        "demand": None,
+        "steps": steps,
+    }
+
+
 ROUTES_MAX_RACKS = 16      # embed per-slice routes only for small traces (n^2 entries per slice)
 
 
@@ -232,6 +267,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--opera", action="store_true", help="Opera slice schedule from our generator (D11)")
     p.add_argument("--opera-sim", action="store_true",
                    help="Opera slice schedule from the authors' 108-rack topology file (its 60.5 us timing)")
+    p.add_argument("--schedule-only", action="store_true",
+                   help="RotorNet: write the connections only (no traffic, no simulation)")
     p.add_argument("--racks", type=int)
     p.add_argument("--switches", type=int)
     p.add_argument("--crossover16", action="store_true")
@@ -266,6 +303,13 @@ def main(argv: list[str] | None = None) -> None:
         return
     if not a.crossover16 and not (a.racks and a.switches):
         p.error("--racks and --switches are required unless --crossover16")
+    if a.schedule_only:
+        layout = tp.crossover16_layout() if a.crossover16 else tp.rotornet_layout(a.racks, a.switches, a.seed)
+        tr = make_rotornet_schedule_trace(layout, a.slot_ns, a.reconfig_ns, a.cycles or 2,
+                                          a.description or f"RotorNet, {layout.n_racks} racks, {layout.n_switches} "
+                                          f"switches, {a.slot_ns / 1000:g} us slots (schedule only)")
+        _write(tr, a.output)
+        return
     tr = make_trace(a.racks, a.switches, a.demand, a.bulk, a.cycles or 3, a.slot_ns, a.reconfig_ns,
                     a.amount, a.crossover16, a.seed, a.description)
     _write(tr, a.output)

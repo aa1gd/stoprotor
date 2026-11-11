@@ -16,7 +16,7 @@ const QLABEL = {
 
 const $ = (id) => document.getElementById(id);
 const state = { trace: null, series: null, k: 0, rack: 0, dst: 1, which: "start", timer: null, name: "",
-                kinds: new Set(M.KINDS), focus: false, scenarios: [], scenario: null };
+                kinds: new Set(M.KINDS), focus: false, traffic: true, scenarios: [], scenario: null };
 
 // ---------------------------------------------------------------------------------- helpers
 function el(tag, attrs = {}, parent = null, text = null) {
@@ -106,17 +106,30 @@ function setTrace(trace, name) {
   state.dst = Math.min(nR - 1, Math.max(0, parseInt(params.get("dst") ?? String(nR - 1), 10) || 0));
   if (state.dst === state.rack) state.dst = (state.rack + 1) % nR;
   const slices = M.isSliceTrace(trace), schedOnly = M.isScheduleOnly(trace);
-  $("path-panel").hidden = !slices;
-  $("conn-panel").hidden = !slices;
-  $("fig-conn").hidden = !slices;
-  state.neverDirect = slices ? M.neverDirect(trace) : 0;
-  state.anySplit = slices && state.series.some((p) => p.unreachable > 0);
+  const opera = M.isOpera(trace), conns = M.showsConnections(trace);
+  $("path-panel").hidden = !conns;
+  $("conn-panel").hidden = !conns;
+  $("fig-conn").hidden = !conns;
+  $("traffic-label").hidden = schedOnly;
+  state.neverDirect = conns ? M.neverDirect(trace) : 0;
+  state.anySplit = opera && state.series.some((p) => p.unreachable > 0);
+  $("path-title").innerHTML = opera ? `Path tool <span class="muted">(Opera low-latency routing)</span>`
+    : `Path tool <span class="muted">(RotorNet: direct, or two-hop via RotorLB)</span>`;
   $("rack-panel").hidden = schedOnly;
   $("fig-queued").hidden = schedOnly;
   $("kind-legend").hidden = schedOnly;
   $("focus-label").hidden = schedOnly;
-  $("net-legend").hidden = !slices;
-  if (slices) {
+  $("net-legend").hidden = !conns;
+  if (conns && !opera) {
+    legend($("net-legend"), [
+      { color: "#c4c3bb", label: "circuit (label = rotor switch)", line: true },
+      { color: PATH, label: "direct circuit, or first hop, now", line: true },
+      { color: PATH, label: "second hop, on a later slot's direct circuit", line: true, dash: true },
+      { color: "#2a78d6", fill: "#ecebfb", label: "source rack", ring: true },
+      { color: PATH, fill: "#ecebfb", label: "destination rack", ring: true },
+      { color: "#5b5b57", fill: "#ecebfb", label: "intermediate rack", ring: true },
+    ]);
+  } else if (conns) {
     legend($("net-legend"), [
       { color: "#c4c3bb", label: "circuit (label = rotor switch)", line: true },
       { color: "#c98500", label: "reconfigures at end of slice; paths avoid it", line: true, dash: true },
@@ -128,8 +141,9 @@ function setTrace(trace, name) {
     ]);
   }
   const u = slices ? "slice" : "slot";
-  $("net-hint").textContent = slices
-    ? "Click a rack to make it the path source; shift-click a rack to make it the destination."
+  $("net-hint").textContent = conns
+    ? "Click a rack to make it the path source; shift-click a rack to make it the destination." +
+      (opera ? "" : " All rotor switches reconfigure together at the end of each slot (RotorNet Fig 3).")
     : "Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).";
   for (const o of $("speed").options) o.textContent = `${o.value} ${u}${o.value === "1" || o.value === "0.5" ? "" : "s"}/s`;
   for (const id of ["path-src", "path-dst"]) {
@@ -143,6 +157,8 @@ function setTrace(trace, name) {
     }
   }
   state.focus = params.get("focus") === "1";
+  state.traffic = params.get("traffic") !== "0";
+  $("traffic").checked = state.traffic;
   $("focus").checked = state.focus;
   if (params.get("kinds")) state.kinds = new Set(params.get("kinds").split(",").filter((k) => M.KINDS.includes(k)));
   if (params.get("which") === "end") { state.which = "end"; document.querySelector('input[value="end"]').checked = true; }
@@ -286,6 +302,7 @@ $("play").onclick = play;
 $("speed").onchange = () => { if (state.timer) { stop(); play(); } };
 $("slider").oninput = (e) => { stop(); go(parseInt(e.target.value, 10)); };
 $("focus").onchange = (e) => { state.focus = e.target.checked; render(); };
+$("traffic").onchange = (e) => { state.traffic = e.target.checked; render(); };
 function setPath(src, dst) {
   const n = state.trace.meta.n_racks;
   state.rack = src;
@@ -317,14 +334,16 @@ function render() {
   $("clock").textContent =
     `${u} ${v.index + 1}/${v.count} · cycle ${v.cycle + 1}, ${u} ${v.slotInCycle + 1} of ${m.n_m} · ` +
     `${M.fmtUs(v.tStartNs)}–${M.fmtUs(v.tEndNs)}` +
-    (M.isScheduleOnly(t) ? ` · S${M.reconfiguringSwitch(v)} reconfigures at ${M.fmtUs(v.tActiveEndNs)}`
+    (M.isScheduleOnly(t) ? (M.isOpera(t) ? ` · S${M.reconfiguringSwitch(v)} reconfigures at ${M.fmtUs(v.tActiveEndNs)}`
+                                         : ` · all switches reconfigure at ${M.fmtUs(v.tActiveEndNs)}`)
                          : ` · delivered ${M.fmtBytes(v.deliveredTotal)}`);
   $("net-sub").textContent = `${m.n_racks} racks · ${m.n_switches} rotor switches` +
     (M.isScheduleOnly(t) ? " · schedule only (no traffic)" : ` · bulk: ${m.bulk}`);
   const url = new URL(location.href);
   url.searchParams.set("step", v.index);
   url.searchParams.set("rack", state.rack);
-  if (M.isSliceTrace(t)) url.searchParams.set("dst", state.dst); else url.searchParams.delete("dst");
+  if (M.showsConnections(t)) url.searchParams.set("dst", state.dst); else url.searchParams.delete("dst");
+  if (!state.traffic) url.searchParams.set("traffic", "0"); else url.searchParams.delete("traffic");
   if (state.focus) url.searchParams.set("focus", "1"); else url.searchParams.delete("focus");
   if (state.kinds.size < M.KINDS.length) url.searchParams.set("kinds", [...state.kinds].join(","));
   else url.searchParams.delete("kinds");
@@ -332,7 +351,7 @@ function render() {
   renderNetwork(v);
   renderSwitches(v);
   if (!M.isScheduleOnly(t)) renderRack(v);
-  if (M.isSliceTrace(t)) { renderConnectivity(v); renderPath(v); }
+  if (M.showsConnections(t)) { renderConnectivity(v); renderPath(v); }
   renderTimeline(v);
   if (M.isScheduleOnly(t)) renderRoutesTable(v); else renderTable(v);
 }
@@ -347,10 +366,10 @@ function renderNetwork(v) {
   clear(svg);
   const n = state.trace.meta.n_racks;
   const nodeR = n > 40 ? 6 : n > 12 ? 16 : 22;
-  const slices = M.isSliceTrace(state.trace);
-  const path = slices ? M.slicePath(v, n, state.rack, state.dst) : null;
+  const slices = M.showsConnections(state.trace), opera = M.isOpera(state.trace);
+  const path = slices ? (opera ? M.slicePath(v, n, state.rack, state.dst) : rotorPath(v)) : null;
   const onPath = new Set(path ? path.racks : []);
-  const conn = slices ? M.connectivity(v, n) : null;
+  const conn = opera ? M.connectivity(v, n) : null;
   const cut = (r) => conn && conn.lowlat.island[r] !== conn.lowlat.island[state.rack];   // no path from source
   const defs = el("defs", {}, svg);
   for (const k of M.KINDS) {
@@ -383,16 +402,19 @@ function renderNetwork(v) {
       const [ax, ay] = rackPos(path.racks[i], n), [bx, by] = rackPos(path.racks[i + 1], n);
       const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
       const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3), ex = bx - ux * (nodeR + 5), ey = by - uy * (nodeR + 5);
-      el("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: "path-seg", "stroke-width": 4, "marker-end": "url(#arrow-path)" }, gP);
+      el("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: "path-seg", "stroke-width": 4, "marker-end": "url(#arrow-path)",
+                   ...(path.later && path.later[i] ? { "stroke-dasharray": "7 6" } : {}) }, gP);
       const mx = (sx + ex) / 2, my = (sy + ey) / 2;
-      const lab = el("text", { x: mx, y: my, class: "path-label" }, gP, `${i + 1}: S${s}`);
-      gP.insertBefore(el("rect", { x: mx - 20, y: my - 8, width: 40, height: 16, rx: 4, fill: "#fcfcfb" }), lab);
+      const text = path.labels ? path.labels[i] : `${i + 1}: S${s}`;
+      const lab = el("text", { x: mx, y: my, class: "path-label" }, gP, text);
+      const w = 8 + 6.2 * text.length;
+      gP.insertBefore(el("rect", { x: mx - w / 2, y: my - 8, width: w, height: 16, rx: 4, fill: "#fcfcfb" }), lab);
     });
   }
   // transfers
   const gT = el("g", {}, svg);
   const cb = circuitBytes();
-  for (const t of v.transfers) {
+  for (const t of state.traffic ? v.transfers : []) {
     if (!state.kinds.has(t.kind)) continue;
     const touches = t.from === state.rack || t.to === state.rack;
     if (state.focus && !touches) continue;
@@ -550,6 +572,7 @@ function renderPath(v) {
   const t = state.trace, n = t.meta.n_racks, a = state.rack, b = state.dst;
   $("path-src").value = String(a);
   $("path-dst").value = String(b);
+  if (!M.isOpera(t)) { renderRotorPath(v); return; }
   const p = M.slicePath(v, n, a, b);
   const nd = M.nextDirect(t, v.index, a, b);
   const skip = M.reconfiguringSwitch(v);
@@ -571,6 +594,34 @@ function renderPath(v) {
   $("path-info").innerHTML = html;
 }
 
+/** RotorNet path for the overlay: the direct circuit if it is up now, else the earliest two-hop
+ *  delivery (first hop now, second hop dashed: it waits for a later slot). */
+function rotorPath(v) {
+  const t = state.trace, a = state.rack, b = state.dst;
+  const nd = M.nextDirect(t, v.index, a, b);
+  if (nd && nd.ahead === 0) return { racks: [a, b], hops: [nd.switch], labels: [`S${nd.switch} now`], later: [false] };
+  const th = M.twoHop(t, v.index, a, b);
+  if (!th) return null;
+  return { racks: [a, th.via, b], hops: [th.first, th.switch], later: [false, true],
+           labels: [`1: S${th.first} now`, `2: S${th.switch}, +${th.ahead} ${unit()}${th.ahead > 1 ? "s" : ""}`] };
+}
+
+const inSlots = (ahead) => ahead === 0 ? `this ${unit()}` : `in ${ahead} ${unit()}${ahead > 1 ? "s" : ""}`;
+
+function renderRotorPath(v) {
+  const t = state.trace, a = state.rack, b = state.dst, k = v.index;
+  const nd = M.nextDirect(t, k, a, b), th = M.twoHop(t, k, a, b);
+  const slotOf = (step) => step < t.steps.length ? ` — ${unit()} ${step + 1}` : " (next cycle)";
+  let html = nd ? `<p><b>Direct circuit</b> ${a}↔${b}: ${inSlots(nd.ahead)} (${M.fmtUs(nd.ahead * t.meta.slot_ns)}), on S${nd.switch}${slotOf(nd.step)}.</p>`
+                : `<p><b>Direct circuit</b> ${a}↔${b}: <span class="status-icon" style="color:${CRITICAL}">✕</span> none in a cycle.</p>`;
+  if (th) html += `<p><b>Earliest two-hop</b> (RotorLB): <span class="hops">${a} –S${th.first}→ ${th.via} –S${th.switch}→ ${b}</span><br>` +
+                  `first hop this ${unit()}, delivered ${inSlots(th.ahead)}${slotOf(th.step)}.</p>`;
+  html += `<p class="muted">RotorNet forwards at most two hops: bulk waits for the direct circuit, and RotorLB ` +
+          `spreads skewed demand by sending through an intermediate rack, which stores it until its own direct ` +
+          `circuit to the destination (never in the same ${unit()}).</p>`;
+  $("path-info").innerHTML = html;
+}
+
 function islandList(islands, max = 6) {
   const show = islands.slice(0, max).map((m) => `{${m.length > 12 ? m.slice(0, 12).join(", ") + ", …" : m.join(", ")}}`);
   return show.join(" ") + (islands.length > max ? ` and ${islands.length - max} more` : "");
@@ -584,6 +635,18 @@ function connLine(ok, title, text) {
 function renderConnectivity(v) {
   const n = state.trace.meta.n_racks, pairs = n * (n - 1) / 2, u = unit();
   const c = M.connectivity(v, n), skip = M.reconfiguringSwitch(v);
+  if (!M.isOpera(state.trace)) {
+    const direct = M.circuitCount(v), nd = state.neverDirect;
+    let html = connLine(nd === 0, `Direct circuits over a cycle (${state.trace.meta.n_m} ${u}s)`,
+                        nd === 0 ? `every rack pair gets one` : `<b>${nd} of ${pairs}</b> rack pairs never get one`);
+    html += `<p class="conn-line"><span class="status-icon">·</span> <span><b>Direct circuits this ${u}</b>: ${direct} of ${pairs} rack pairs</span></p>`;
+    html += connLine(c.all.islands.length === 1, `Multi-hop through this ${u}'s circuits`,
+      (c.all.islands.length === 1 ? `connected: all ${pairs} rack pairs` : `split into ${c.all.islands.length} islands; ` +
+       `<b>${c.all.unreachable} of ${pairs}</b> pairs have no path. Islands: ${islandList(c.all.islands)}`) +
+      ` <span class="muted">(RotorNet does not route this way; shown to compare with Opera)</span>`);
+    $("conn-info").innerHTML = html;
+    return;
+  }
   const describe = (g) => g.islands.length === 1
     ? `connected: all ${pairs} rack pairs have a path`
     : `split into ${g.islands.length} islands; <b>${g.unreachable} of ${pairs}</b> rack pairs have no path. ` +
@@ -604,6 +667,7 @@ function renderConnectivity(v) {
 
 function renderRoutesTable(v) {
   const t = state.trace, n = t.meta.n_racks, a = state.rack;
+  if (!M.isOpera(t)) { renderRotorRoutesTable(v); return; }
   $("table-title").innerHTML = `Routes from rack ${a} this ${unit()} <span class="muted">(table view)</span>`;
   const table = $("transfers");
   table.querySelector("thead").innerHTML =
@@ -618,6 +682,28 @@ function renderRoutesTable(v) {
     if (b === state.dst) tr.className = "current";
     tr.innerHTML = `<td>${b}</td><td class="hops">${describePath(v, a, b)}</td><td class="num">${p ? p.hops.length : "–"}</td>` +
       `<td>${nd ? `${nd.ahead === 0 ? "now" : `+${nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""}`} (S${nd.switch})` : "–"}</td>`;
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => setPath(a, b));
+    body.appendChild(tr);
+  }
+}
+
+function renderRotorRoutesTable(v) {
+  const t = state.trace, n = t.meta.n_racks, a = state.rack;
+  $("table-title").innerHTML = `Routes from rack ${a} this ${unit()} <span class="muted">(table view)</span>`;
+  const table = $("transfers");
+  table.querySelector("thead").innerHTML =
+    `<tr><th>to rack</th><th>next direct circuit</th><th>earliest two-hop (RotorLB)</th><th>two-hop delivered</th></tr>`;
+  const body = table.querySelector("tbody");
+  clear(body);
+  for (let b = 0; b < n; b++) {
+    if (b === a) continue;
+    const nd = M.nextDirect(t, v.index, a, b), th = M.twoHop(t, v.index, a, b);
+    const tr = document.createElement("tr");
+    if (b === state.dst) tr.className = "current";
+    tr.innerHTML = `<td>${b}</td><td>${nd ? `${nd.ahead === 0 ? "now" : `+${nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""}`} (S${nd.switch})` : "✕ never"}</td>` +
+      `<td class="hops">${th ? `${a} –S${th.first}→ ${th.via} –S${th.switch}→ ${b}` : "–"}</td>` +
+      `<td>${th ? `+${th.ahead} ${unit()}${th.ahead > 1 ? "s" : ""}` : "–"}</td>`;
     tr.style.cursor = "pointer";
     tr.addEventListener("click", () => setPath(a, b));
     body.appendChild(tr);
@@ -661,7 +747,13 @@ function renderTimeline() {
   const s = state.series;
   const u = unit();
   $("timeline-sub").textContent = `(click a ${u} to jump)`;
-  if (M.isSliceTrace(state.trace)) {
+  if (M.showsConnections(state.trace) && !M.isOpera(state.trace)) {
+    const n = state.trace.meta.n_racks;
+    $("cap-conn").textContent = `Rack pairs with no multi-hop path through the ${u}'s circuits (of ${n * (n - 1) / 2})`;
+    legend($("conn-legend"), [{ color: CRITICAL, label: "✕ no path this " + u, line: true }]);
+    lineChart($("chart-conn"), [{ label: "no path", color: CRITICAL, data: s.map((p) => p.unreachable) }],
+      { ymax: Math.max(4, ...s.map((p) => p.unreachable)), fmt: (v, tip, dec) => v.toFixed(tip ? 0 : dec) });
+  } else if (M.isOpera(state.trace)) {
     $("cap-conn").textContent = `Rack pairs with no path, per ${u} (of ${state.trace.meta.n_racks * (state.trace.meta.n_racks - 1) / 2})`;
     legend($("conn-legend"), [{ color: CRITICAL, label: "✕ low-latency graph", line: true },
                               { color: "#8a8a86", label: "all circuits up", line: true, dash: true }]);
@@ -669,6 +761,14 @@ function renderTimeline() {
       { label: "no low-latency path", color: CRITICAL, data: s.map((p) => p.unreachable) },
       { label: "no path on any circuit", color: "#8a8a86", data: s.map((p) => p.unreachableAll), dash: true },
     ], { ymax: Math.max(4, ...s.map((p) => p.unreachable)), fmt: (v, tip, dec) => v.toFixed(tip ? 0 : dec) });
+  }
+  if (M.isScheduleOnly(state.trace) && !M.isOpera(state.trace)) {
+    const m = state.trace.meta;
+    $("cap-thr").textContent = `Circuits up per ${u} (of ${m.n_switches} switches × ${Math.floor(m.n_racks / 2)})`;
+    clear($("thr-legend"));
+    lineChart($("chart-thr"), [{ label: "circuits", color: PATH, data: s.map((p) => p.circuits) }],
+      { ymax: m.n_switches * Math.floor(m.n_racks / 2), fmt: (v, tip, dec) => v.toFixed(tip ? 0 : dec) });
+    return;
   }
   if (M.isScheduleOnly(state.trace)) {
     $("cap-thr").textContent = `Low-latency path length per ${u}, over rack pairs that have a path (hops)`;

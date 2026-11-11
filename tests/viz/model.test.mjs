@@ -219,3 +219,42 @@ test("connectivity of a hand-made split: two islands, and a switch that never co
   assert.equal(M.slicePath(M.stepView(trace, 0), 4, 0, 3), null);
   assert.equal(M.neverDirect(trace), 2, "0-3 and 1-2 are never directly connected");
 });
+
+// RotorNet connections view (schedule-only RotorNet traces): direct circuits and RotorLB's
+// earliest two-hop route (rotortools.scenarios._rn_two_hop is the Python twin).
+for (const f of ["7-connections-8racks.trace.json", "8-connections-crossover16.trace.json"]) {
+  const trace = JSON.parse(readFileSync(root + "rotornet/" + f, "utf8"));
+  const n = trace.meta.n_racks;
+  const linked = (st, a, b) => st.switches.some((w) => w.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a)));
+  const at = (j) => trace.steps[j % trace.meta.n_m];
+
+  test(`${f}: schedule-only RotorNet shows connections; every pair gets a direct circuit per cycle`, () => {
+    assert.ok(M.isScheduleOnly(trace) && !M.isOpera(trace) && M.showsConnections(trace) && !M.isSliceTrace(trace));
+    assert.equal(M.neverDirect(trace), 0);
+    M.series(trace).forEach((p, k) => assert.equal(p.circuits, sum(trace.steps[k].switches.map((w) => w.pairs.length))));
+  });
+
+  test(`${f}: twoHop = brute-force earliest (first hop now, second hop strictly later)`, () => {
+    for (let k = 0; k < trace.steps.length; k++)
+      for (let a = 0; a < n; a++)
+        for (let b = 0; b < n; b++) {
+          if (a === b) continue;
+          const th = M.twoHop(trace, k, a, b);
+          let best = Infinity, bestVia = -1;
+          for (let via = 0; via < n; via++) {
+            if (via === a || via === b || !linked(trace.steps[k], a, via)) continue;
+            for (let j = k + 1; j < k + 1 + trace.meta.n_m; j++)
+              if (linked(at(j), via, b)) { if (j - k < best) { best = j - k; bestVia = via; } break; }
+          }
+          assert.ok(th, `slot ${k}: ${a}->${b}`);
+          assert.equal(th.ahead, best, `slot ${k}: ${a}->${b}`);
+          assert.equal(th.via, bestVia, `slot ${k}: ${a}->${b} tie-break`);
+          assert.ok(linked(trace.steps[k], a, th.via) && linked(at(th.step), th.via, th.dst ?? b));
+        }
+  });
+}
+
+test("RotorNet traffic traces keep the traffic view (no connections panels)", () => {
+  const t = JSON.parse(readFileSync(root + "rotornet/1-uniform.trace.json", "utf8"));
+  assert.ok(!M.showsConnections(t) && !M.isScheduleOnly(t));
+});

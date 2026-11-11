@@ -75,6 +75,11 @@ export function stepView(trace, k) {
 export const isSliceTrace = (trace) => trace.meta.step === "slice";
 /** True when the trace has the schedule only (no traffic, queues, or transfers). */
 export const isScheduleOnly = (trace) => trace.meta.mode === "schedule";
+/** True for Opera traces (expander low-latency routing); otherwise RotorNet. */
+export const isOpera = (trace) => trace.meta.network === "opera";
+/** True when the viewer shows the connections panels (connectivity, path tool, routes table):
+ *  every Opera trace, and RotorNet schedule-only traces. */
+export const showsConnections = (trace) => isOpera(trace) || isScheduleOnly(trace);
 
 /** The switch whose circuits go down at the end of this step (Opera: one per slice), or -1. */
 export function reconfiguringSwitch(view) {
@@ -193,9 +198,33 @@ export function nextDirect(trace, k, a, b) {
   return null;
 }
 
+/** RotorNet two-hop delivery (RotorLB / Valiant load balancing, RotorNet Sec 5): send to a rack
+ *  `via` on a circuit up in step k, which forwards on its own direct circuit to b in a *later*
+ *  step (RotorLB never forwards in the step data arrived). Returns the earliest such delivery,
+ *  { via, first: switch now, step, switch, ahead }, ties broken by the smallest `via`; or null. */
+export function twoHop(trace, k, a, b) {
+  const st = trace.steps[k];
+  const firsts = new Map();                     // via -> first-hop switch (lowest id)
+  for (const sw of [...st.switches].sort((x, y) => x.id - y.id))
+    for (const [x, y] of sw.pairs) {
+      const via = x === a ? y : y === a ? x : -1;
+      if (via >= 0 && via !== b && !firsts.has(via)) firsts.set(via, sw.id);
+    }
+  let best = null;
+  for (const via of [...firsts.keys()].sort((x, y) => x - y)) {
+    const nd = nextDirect(trace, k + 1, via, b);
+    if (nd && (!best || nd.ahead + 1 < best.ahead))
+      best = { via, first: firsts.get(via), step: nd.step, switch: nd.switch, ahead: nd.ahead + 1 };
+  }
+  return best;
+}
+
+/** Number of circuits up in a step (all switches). */
+export const circuitCount = (st) => st.switches.reduce((a, sw) => a + sw.pairs.length, 0);
+
 /** Per-step series for the timeline charts. */
 export function series(trace) {
-  const slices = isSliceTrace(trace);
+  const slices = showsConnections(trace);
   return trace.steps.map((st, i) => {
     const end = st.queues.end;
     const out = {
@@ -213,6 +242,7 @@ export function series(trace) {
       out.unreachable = c.lowlat.unreachable;
       out.unreachableAll = c.all.unreachable;
       out.islands = c.lowlat.islands.length;
+      out.circuits = circuitCount(st);
     }
     return out;
   });

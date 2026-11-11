@@ -90,6 +90,94 @@ def _next_direct(lay, k: int, a: int, b: int) -> tuple[int, int]:
     raise AssertionError(f"{a}-{b} never directly connected")
 
 
+def _rn_direct(lay, k: int, a: int, b: int) -> tuple[int, int]:
+    """(slots ahead, switch) of the next slot >= k where some switch connects a and b."""
+    for j in range(k, k + lay.n_m):
+        for s, sw in enumerate(lay.per_switch):
+            if sw[j % lay.n_m][a] == b:
+                return j - k, s
+    raise AssertionError(f"{a}-{b} never directly connected")
+
+
+def _rn_two_hop(lay, k: int, a: int, b: int) -> tuple[int, int]:
+    """(slots ahead, via) of the earliest RotorLB two-hop delivery: a -> via on a circuit up in
+    slot k, then via -> b on a direct circuit in a later slot (ties: smallest via). Mirrors
+    viz/model.js twoHop."""
+    vias = sorted({sw[k % lay.n_m][a] for sw in lay.per_switch} - {-1, b})
+    return min((_rn_direct(lay, k + 1, v, b)[0] + 1, v) for v in vias)
+
+
+def _rotornet_connection_scenarios(add, lay8) -> None:
+    """Schedule-only RotorNet traces (the connections view, no traffic): every claim is computed
+    from the layout."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+    from rotortools.trace import make_rotornet_schedule_trace
+
+    def facts(lay):
+        cov = tp.pair_coverage(lay)
+        n = lay.n_racks
+        off = ~np.eye(n, dtype=bool)
+        assert (cov[off] >= 1).all(), "every pair gets a direct circuit once per cycle"
+        circuits = [int(tp.slot_adjacency(lay, k).sum()) // 2 for k in range(lay.n_m)]
+        islands = [connected_components(csr_matrix(tp.slot_adjacency(lay, k)), directed=False)[0]
+                   for k in range(lay.n_m)]
+        return circuits, islands
+
+    # 7: the 8-rack layout of scenarios 1-6 --------------------------------------------------------
+    circ, isl = facts(lay8)
+    b8 = next(b for b in range(1, lay8.n_racks) if _rn_direct(lay8, 0, 0, b)[0] > 0)
+    d8 = _rn_direct(lay8, 0, 0, b8)[0]
+    _, v8 = _rn_two_hop(lay8, 0, 0, b8)
+    full = lay8.n_switches * (lay8.n_racks // 2)
+    assert circ == [16, 12] and isl == [1, 1], "slot 2 has S3 idle; both slots connected"
+    t = make_rotornet_schedule_trace(lay8, SLOT_NS, RECONF_NS, cycles=2,
+                                     description="RotorNet, 8 racks, 4 switches, 100 us slots (schedule only)")
+    validate(t)
+    add("7-connections-8racks.trace.json", "7 · Connections only: the 8-rack RotorNet (schedule only)", t,
+        "The same 8 racks and 4 rotor switches as scenarios 1–6, with no traffic: just which racks each "
+        "switch connects in each slot. All switches reconfigure together at the end of every slot "
+        "(RotorNet Fig 3). Pick a source and destination to see the direct circuit and RotorLB's "
+        "earliest two-hop route.",
+        [f"Every rack pair gets a direct circuit once per {lay8.n_m}-slot cycle (Connectivity panel).",
+         f"Slot 1 has {circ[0]} circuits and slot 2 has {circ[1]}: S3 is idle in slot 2, because 7 matchings "
+         f"fill 8 switch-slots (fill factor 7/8; the 'Circuits up' chart).",
+         "The path tool draws the direct circuit when it is up now; otherwise RotorLB's two-hop route, "
+         "first hop now (solid) and second hop on a later slot's direct circuit (dashed)."],
+        [{"label": f"Slot 1: two-hop 0 → {b8}", "step": 0, "rack": 0, "dst": b8,
+          "text": f"Rack 0 and {b8} have no circuit now (direct in {d8} slot). The overlay shows RotorLB's "
+                  f"two-hop route: first hop now via rack {v8} (solid), second hop next slot (dashed). The routes "
+                  "table lists every destination."},
+         {"label": "Slot 2: S3 idle", "step": 1, "rack": 0, "dst": 5,
+          "text": f"Only {circ[1]} circuits: S3 has no matching this slot."}])
+
+    # 8: the authors' 16-rack crossover layout (RotorNet Fig 8a) ------------------------------------
+    lay16 = tp.crossover16_layout()
+    circ, isl = facts(lay16)
+    gain = {b: _rn_direct(lay16, 0, 0, b)[0] - _rn_two_hop(lay16, 0, 0, b)[0] for b in range(1, 16)}
+    b16 = max(gain, key=lambda b: (gain[b], -b))
+    assert gain[b16] > 0, "some destination is reached sooner by two-hop than direct"
+    dd16 = _rn_direct(lay16, 0, 0, b16)[0]
+    th16, v16 = _rn_two_hop(lay16, 0, 0, b16)
+    t = make_rotornet_schedule_trace(lay16, SLOT_NS, RECONF_NS, cycles=2,
+                                     description="RotorNet, the authors' 16-rack crossover layout (Fig 8a), "
+                                                 "100 us slots (schedule only)")
+    validate(t)
+    add("8-connections-crossover16.trace.json",
+        "8 · Connections only: the authors' 16-rack layout (schedule only)", t,
+        f"The authors' own 16-rack, {lay16.n_switches}-switch matchings (their 'crossover' layout, used for "
+        f"Fig 8a), with no traffic. {lay16.n_m} slots per cycle.",
+        [f"Every rack pair gets a direct circuit once per cycle; circuits per slot: "
+         f"{min(circ)}–{max(circ)} of {lay16.n_switches * 8}.",
+         "Multi-hop through a slot's circuits: " +
+         ("connected in every slot" if max(isl) == 1 else f"split in {sum(i > 1 for i in isl)} of {lay16.n_m} slots") +
+         " (RotorNet does not route this way; compare with Opera, where it does)."],
+        [{"label": f"Slot 1: two-hop beats direct, 0 → {b16}", "step": 0, "rack": 0, "dst": b16,
+          "text": f"Rack 0's direct circuit to {b16} is {dd16} slots away, but via rack {v16} (first hop now) "
+                  f"the data arrives in {th16} slot{'s' if th16 > 1 else ''}: the two-hop route RotorLB uses to "
+                  "spread skewed demand."}])
+
+
 def _opera_scenarios(add) -> None:
     """PLAN 4.1 (stage A): schedule-only Opera slice traces. Every number in the text is computed
     from the layout (routes = rotortools.opera.routes_bfs, which the viewer's path tool equals)."""
@@ -327,6 +415,7 @@ def build(out: Path = OUT) -> list[dict]:
          f"Everything drains by slot {drained_slot(t)}."],
         [])
 
+    _rotornet_connection_scenarios(add, lay8)
     _opera_scenarios(add)
     (out / "index.json").write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n")
     return entries

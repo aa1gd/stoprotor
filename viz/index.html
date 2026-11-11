@@ -61,7 +61,10 @@
       <div class="legend toggles" id="kind-legend" aria-label="Show/hide transfer kinds"></div>
       <div class="legend" id="net-legend" aria-label="Network key" hidden></div>
     </div>
-    <label class="focus muted" id="focus-label"><input type="checkbox" id="focus"> show only transfers touching the selected rack</label>
+    <div class="net-opts">
+      <label class="focus muted" id="traffic-label"><input type="checkbox" id="traffic" checked> show traffic (uncheck for connections only)</label>
+      <label class="focus muted" id="focus-label"><input type="checkbox" id="focus"> show only transfers touching the selected rack</label>
+    </div>
     <svg id="network" viewBox="-330 -330 660 660" role="img" aria-label="Racks, circuits and transfers in this slot"></svg>
     <p class="hint muted" id="net-hint">Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).</p>
   </section>
@@ -76,7 +79,7 @@
       <div id="conn-info"></div>
     </div>
     <div class="panel" id="path-panel" hidden>
-      <h2>Path tool <span class="muted">(Opera low-latency routing)</span></h2>
+      <h2 id="path-title">Path tool</h2>
       <div class="path-pick">
         <label>from rack <select id="path-src" aria-label="Path source rack"></select></label>
         <label>to rack <select id="path-dst" aria-label="Path destination rack"></select></label>

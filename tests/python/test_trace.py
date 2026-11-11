@@ -1,6 +1,7 @@
 """PLAN step 1.5: trace output. Schema validity plus internal consistency of the replay."""
 
 import copy
+import json
 import shutil
 
 import jsonschema
@@ -178,3 +179,28 @@ def test_opera_sim_trace_has_no_embedded_routes_and_validates():
     validate(tr)
     assert len(tr["steps"]) == 108 and "routes" not in tr["steps"][0]
     assert [sum(w["state"] == "RECONFIGURING" for w in st["switches"]) for st in tr["steps"]] == [1] * 108
+
+
+def test_rotornet_schedule_trace_follows_the_schedule(tmp_path):
+    """Connections-only RotorNet trace: every switch's matching and circuits match the rotorsim
+    schedule mid-slot, all switches are ACTIVE (they reconfigure together), and the CLI writes it."""
+    from rotortools import topology as tp
+    from rotortools.trace import main, make_rotornet_schedule_trace
+    lay = tp.crossover16_layout()
+    slot_ns, r_ns = 100_000, 10_000
+    tr = make_rotornet_schedule_trace(lay, slot_ns, r_ns, cycles=2)
+    validate(tr)
+    sch = tp.to_schedule(lay, slot_ns, r_ns)
+    assert tr["meta"]["mode"] == "schedule" and tr["meta"]["step"] == "slot" and tr["meta"]["network"] == "rotornet"
+    assert len(tr["steps"]) == 2 * lay.n_m
+    for st in tr["steps"]:
+        mid, late = st["t_start_ns"] + slot_ns // 2, st["t_end_ns"] - r_ns // 2
+        for w in st["switches"]:
+            sw = sch.switches[w["id"]]
+            m, up = _phase(sw, mid)
+            assert w["state"] == "ACTIVE" and (w["matching"], up) == (m, True)
+            assert not _phase(sw, late)[1], "every switch is down in the slot's last r"
+            assert w["pairs"] == [[a, b] for a, b in enumerate(sw.matchings[m]) if b > a]
+    out = tmp_path / "rn.json"
+    main(["--schedule-only", "--racks", "8", "--switches", "4", "-o", str(out)])
+    validate(json.loads(out.read_text()))

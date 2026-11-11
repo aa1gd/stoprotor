@@ -632,3 +632,24 @@ Format:
     equal the generator's output.
   - Headless-Chrome screenshots of C at the split slice and of B.
   - Cost: islands for all 108 slices of the 108-rack trace take 19 ms, computed once at load.
+
+## 2026-11-11 — P4.1 stage A, follow-up: RotorNet connections-only view (Godwin's request)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - `rotortools.trace.make_rotornet_schedule_trace`, plus the CLI `--schedule-only`: a
+    RotorNet trace with no traffic.
+  - In the viewer, RotorNet schedule traces get the connectivity panel (direct coverage per
+    cycle, circuits this slot, and multi-hop islands for comparison with Opera), a RotorNet
+    path tool (`model.js` `twoHop`: RotorLB's earliest two-hop route, drawn solid now and
+    dashed later), a circuits-per-slot chart, and a routes table.
+  - A "show traffic" box on every trace with traffic, so the connections-only view stays
+    available once Opera packet traces (stage B) arrive.
+  - Scenarios 7 (the 8-rack layout of scenarios 1–6) and 8 (the authors' 16-rack crossover
+    layout; it shows a pair where two-hop beats waiting for the direct circuit). Their claims
+    are asserted by `rotortools.scenarios`.
+- Evidence:
+  - Node: 58 viz tests pass. `twoHop` equals a brute-force search over every slot and pair in
+    both traces, including the tie-break.
+  - pytest: 151 pass. The new trace's matchings and up/down states equal the rotorsim schedule,
+    and the CLI output validates.
+  - Screenshots: scenarios 7 and 8, and scenario 3 with traffic hidden.

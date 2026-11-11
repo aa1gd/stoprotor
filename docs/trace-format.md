@@ -114,6 +114,20 @@ python3 -m rotortools.trace --opera-sim -o opera108.json   # the authors' 108-ra
   islands) has no entry in `routes[]`. The viewer computes islands itself
   (`model.js` `connectivity`) and marks such slices; see "Connectivity" below.
 
+### RotorNet connections-only traces
+
+`python3 -m rotortools.trace --schedule-only --racks 8 --switches 4 -o rn8.json` (or
+`--crossover16`) writes a RotorNet trace with `meta.mode = "schedule"` and `meta.step = "slot"`:
+one step per slot, no traffic, and no simulation run. Every switch is `ACTIVE`, because all
+RotorNet switches reconfigure together in the last `reconfig_ns` of the slot (RotorNet Fig 3).
+An idle switch has no `pairs`. The viewer shows the connectivity panel, a RotorNet path tool
+(the next direct circuit and RotorLB's earliest two-hop route: first hop now, second hop on a
+direct circuit in a strictly later slot, `model.js` `twoHop`), circuits per slot, and a routes
+table.
+
+On traces *with* traffic, the network panel's "show traffic" box (URL `traffic=0`) hides the
+transfers so only the circuits remain.
+
 ### Connectivity (computed by the viewer, not stored)
 
 For every slice the viewer finds the islands (connected components) of two graphs:

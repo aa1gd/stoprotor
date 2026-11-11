@@ -158,6 +158,50 @@
   "tour": []
  },
  {
+  "file": "rotornet/7-connections-8racks.trace.json",
+  "title": "7 · Connections only: the 8-rack RotorNet (schedule only)",
+  "summary": "The same 8 racks and 4 rotor switches as scenarios 1–6, with no traffic: just which racks each switch connects in each slot. All switches reconfigure together at the end of every slot (RotorNet Fig 3). Pick a source and destination to see the direct circuit and RotorLB's earliest two-hop route.",
+  "watch": [
+   "Every rack pair gets a direct circuit once per 2-slot cycle (Connectivity panel).",
+   "Slot 1 has 16 circuits and slot 2 has 12: S3 is idle in slot 2, because 7 matchings fill 8 switch-slots (fill factor 7/8; the 'Circuits up' chart).",
+   "The path tool draws the direct circuit when it is up now; otherwise RotorLB's two-hop route, first hop now (solid) and second hop on a later slot's direct circuit (dashed)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: two-hop 0 → 2",
+    "step": 0,
+    "rack": 0,
+    "dst": 2,
+    "text": "Rack 0 and 2 have no circuit now (direct in 1 slot). The overlay shows RotorLB's two-hop route: first hop now via rack 1 (solid), second hop next slot (dashed). The routes table lists every destination."
+   },
+   {
+    "label": "Slot 2: S3 idle",
+    "step": 1,
+    "rack": 0,
+    "dst": 5,
+    "text": "Only 12 circuits: S3 has no matching this slot."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/8-connections-crossover16.trace.json",
+  "title": "8 · Connections only: the authors' 16-rack layout (schedule only)",
+  "summary": "The authors' own 16-rack, 4-switch matchings (their 'crossover' layout, used for Fig 8a), with no traffic. 4 slots per cycle.",
+  "watch": [
+   "Every rack pair gets a direct circuit once per cycle; circuits per slot: 24–32 of 32.",
+   "Multi-hop through a slot's circuits: split in 4 of 4 slots (RotorNet does not route this way; compare with Opera, where it does)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: two-hop beats direct, 0 → 2",
+    "step": 0,
+    "rack": 0,
+    "dst": 2,
+    "text": "Rack 0's direct circuit to 2 is 2 slots away, but via rack 1 (first hop now) the data arrives in 1 slot: the two-hop route RotorLB uses to spread skewed demand."
+   }
+  ]
+ },
+ {
   "file": "opera/1-slices-8racks.trace.json",
   "title": "Opera A · Slices of an 8-rack Opera (schedule only)",
   "summary": "8 racks, u = 4 rotor switches with 2 matchings each, 100 µs slices (our generator, seed 1); 2 cycles of 8 slices. The switches reconfigure one at a time, offset by one slice (Opera Fig 6), so in every slice the other 3 form an expander that carries low-latency traffic.",
