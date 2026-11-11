@@ -84,3 +84,11 @@ The 1 ms RTO (opera-sim compiles its RTO out: `rtx_timer_hook` returns unless
 `RESEND_ON_TIMEOUT`) is kept as a safety net, and its clock starts when a packet leaves the host
 NIC, not when it is queued there: in an all-to-all burst a host's NIC queue holds over a
 millisecond of first windows, which otherwise fired ~30,000 spurious timeouts.
+
+## D14 (2026-11-10) — Opera bulk: port opera-sim's centralized per-host RotorLB
+`docs/design/opera-bulk.md` §5. Bulk uses a `rotorsim.RlbMaster` component with the global view
+that opera-sim's `RlbMaster` has, making per-host phase 1/2 decisions with opera-sim's integer fair
+shares. We don't adapt our per-rack RotorLB from step 1.4. Reason: steps 3.5 and 3.6 compare
+against opera-sim and the paper, so the algorithm must be the same. StopRotor changes *when*
+circuits change, not how RLB allocates within one. The same master runs the non-hybrid RotorNet
+mode: all switches at every slot.

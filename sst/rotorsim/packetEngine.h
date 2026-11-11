@@ -22,6 +22,7 @@
 #define ROTORSIM_PACKETENGINE_H
 
 #include "events.h"
+#include "rlbMaster.h"
 
 #include <sst/core/output.h>
 
@@ -61,6 +62,13 @@ struct PacketConfig
     double   wrr_high_bytes = 640;    // composite queue: header bytes per ...
     double   wrr_low_bytes  = 1500;   // ... data bytes
     uint32_t seed           = 1;
+    // Opera bulk transport (RotorLB in packet mode; docs/design/opera-bulk.md)
+    bool     rlb            = false;  // bulk flows use RotorLB (needs an RlbMaster)
+    int      rlb_mss        = 1436;   // opera-sim RlbModule::_mss (payload)
+    int      rlb_hdr        = 64;     // opera-sim RlbModule::_hdr
+    uint64_t rlb_slot_ps    = 0;      // usable circuit time for commits: (u-1)*slice + epsilon
+    uint64_t uplink_latency_ps = 250'000; // ToR -> rotor switch propagation (SST link latency)
+    int      rlb_max_pkts   = 0;      // opera-sim RlbModule::_max_pkts: packet slots per host per circuit
 };
 
 struct Flow
@@ -79,8 +87,12 @@ public:
     using SendUplink = std::function<void(int uplink, DataEvent* pkt, uint64_t delay_ps)>;
     using Schedule   = std::function<void(TimerEvent* ev, uint64_t delay_ps)>;
     using Now        = std::function<uint64_t()>;
+    using CircuitEnd = std::function<uint64_t(int uplink)>;    // end of the ACTIVE phase now, 0 if down
+    using ToMaster   = std::function<void(DataEvent* report)>;
 
     PacketEngine(const PacketConfig& cfg, SST::Output& out, SendUplink send, Schedule sched, Now now);
+    void enableRlb(CircuitEnd circuit_end, ToMaster to_master);
+    void onCommit(DataEvent* commit);                // takes ownership
     ~PacketEngine();
 
     void loadRoutes(const std::string& path);
@@ -168,6 +180,44 @@ private:
     std::unordered_map<int64_t, NdpSink> sinks_;
     std::vector<Pacer> pacers_;
     uint64_t pull_spacing_ps_ = 0;
+
+    // ---- Opera bulk (RotorLB) state, per local host; sparse by destination host
+    struct Run
+    {
+        int64_t  flow;
+        int      orig_src, final_dst;
+        uint64_t flow_bytes, start_ps, next_seq;
+        uint32_t count;              // packets left in this run
+    };
+    struct RlbQueue { std::deque<Run> runs; int pkts = 0; };
+    struct RlbHost
+    {
+        std::unordered_map<int, RlbQueue> local, nonlocal; // [final dst host]
+    };
+    struct CommitSet
+    {
+        int uplink;
+        int host;                                     // local host index
+        std::deque<std::pair<Run, int>> pkts;          // committed packets (run of 1, hop dst host), send order
+        uint64_t                        deadline_ps = 0; // end of the committed circuit's ACTIVE phase
+    };
+    void rlbSliceTick();
+    void rlbSend(int64_t key);                     // one scheduled bulk packet
+    bool rlbPop(RlbHost& h, bool nonlocal, int queue, Run& out);
+    void rlbPushFront(RlbHost& h, bool nonlocal, int queue, const Run& r);
+    void rlbPushBack(RlbHost& h, bool nonlocal, int queue, const Run& r);
+    bool rlbWindowOk(const DataEvent* pkt, uint64_t tx_ps) const;
+    void rlbNack(DataEvent* pkt);     // dropped at the ToR (missed its circuit): back to the queue
+    void rlbRequeue(DataEvent* pkt);
+    void rlbPurgeStale(Port& p);     // host NIC: bulk that can no longer make its circuit
+    void rlbDeliver(DataEvent* pkt);
+    CircuitEnd circuit_end_;
+    ToMaster   to_master_;
+    std::vector<RlbHost> rlb_;
+    std::unordered_map<int64_t, CommitSet> commits_;
+    int64_t next_commit_ = 0;
+    uint64_t rlb_sent_ = 0, rlb_nacks_ = 0, rlb_dummies_ = 0, rlb_stored_ = 0;
+    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0; // packets queued at flow start / delivered to the final host
 
     struct RxFlow { uint64_t got = 0; };
     std::unordered_map<int64_t, RxFlow> rx_raw_;   // non-NDP (bulk, until RotorLB packet mode)

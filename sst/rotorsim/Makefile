@@ -6,7 +6,7 @@ CXX      := $(shell sst-config --CXX)
 CXXFLAGS := $(shell sst-config --ELEMENT_CXXFLAGS) -std=c++17 -O2 -Wall -Wextra -MMD -MP
 LDFLAGS  := $(shell sst-config --ELEMENT_LDFLAGS)
 
-SRCS := schedule.cc rotorSwitch.cc rack.cc policies.cc rotorlbCore.cc packetEngine.cc
+SRCS := schedule.cc rotorSwitch.cc rack.cc policies.cc rotorlbCore.cc packetEngine.cc rlbInt.cc rlbMaster.cc rlbMasterComponent.cc
 OBJS := $(SRCS:%.cc=$(BUILD_DIR)/%.o)
 LIB  := $(BUILD_DIR)/librotorsim.so
 

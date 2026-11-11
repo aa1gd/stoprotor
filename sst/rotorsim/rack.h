@@ -58,20 +58,24 @@ public:
         { "slice", "Packet mode: Opera slice length (epsilon + r)", "0ns" },
         { "n_slices", "Packet mode: slices per cycle", "1" },
         { "routes_file", "Packet mode: this rack's 'rotorsim-routes 1' file", "" },
-        { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns>'", "" },
+        { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns> [bulk|lowlat]'", "" },
         { "lowlat_cutoff", "Packet mode: flows smaller than this many bytes are low-latency (Opera: 15 MB)", "15000000" },
         { "ndp", "Packet mode: NDP transport for low-latency flows (Opera Sec 4.2.1)", "1" },
         { "ndp_cwnd", "Packet mode: NDP first window, in packets (Opera run scripts: 20)", "20" },
         { "pull_rate", "Packet mode: NDP pull rate as a fraction of line rate (Opera: 1)", "1.0" },
         { "rto", "Packet mode: NDP retransmission timeout (opera-sim: 1 ms)", "1ms" },
         { "seed", "Packet mode: seed for the queue-trimming coin flips", "1" },
+        { "rlb_slot", "Packet mode + RlbMaster: usable circuit time per commit, (u-1)*slice + epsilon", "0ns" },
+        { "uplink_latency", "Packet mode: ToR -> rotor switch propagation (must equal the SST link latency)", "250ns" },
+        { "rlb_max_pkts", "Packet mode + RlbMaster: packet slots per host per circuit (opera-sim _max_pkts)", "0" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
 
     SST_ELI_DOCUMENT_PORTS(
         { "uplink%(switches)d", "Uplink to rotor switch <n> (connect to RotorSwitch<n>.port<rack id>)",
-          { "rotorsim.CircuitEvent", "rotorsim.DataEvent" } })
+          { "rotorsim.CircuitEvent", "rotorsim.DataEvent" } },
+        { "rlb", "Packet mode: control link to the RlbMaster (enables RotorLB for bulk flows)", { "rotorsim.DataEvent" } })
 
     SST_ELI_DOCUMENT_SUBCOMPONENT_SLOTS(
         { "traffic", "Traffic source (optional)", "rotorsim::TrafficSource" },
@@ -110,6 +114,7 @@ private:
     void sendProbes(const CircuitEvent* ce, int uplink);
     void setupPacketMode(SST::Params& params);
     void handleTimer(SST::Event* ev);
+    void handleRlb(SST::Event* ev);
     void writeOutputs();
     void traceQueues(const char* type);
 
@@ -137,6 +142,7 @@ private:
     bool                          packet_mode_ = false;
     std::unique_ptr<PacketEngine> engine_;
     SST::Link*                    timer_ = nullptr;
+    SST::Link*                    rlb_link_ = nullptr;
     std::string                   flow_file_;
     uint64_t                      lowlat_cutoff_ = 15'000'000;
     int                           hosts_per_rack_ = 6;

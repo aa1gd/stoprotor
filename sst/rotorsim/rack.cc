@@ -114,6 +114,9 @@ Rack::setupPacketMode(SST::Params& params)
     cfg.pull_rate      = params.find<double>("pull_rate", 1.0);
     cfg.rto_ps         = ps("rto", "1ms");
     cfg.seed           = params.find<uint32_t>("seed", 1);
+    cfg.rlb_slot_ps    = ps("rlb_slot", "0ns");
+    cfg.uplink_latency_ps = ps("uplink_latency", "250ns");
+    cfg.rlb_max_pkts   = params.find<int>("rlb_max_pkts", 0);
     flow_file_         = params.find<std::string>("flow_file", "");
 
     timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
@@ -126,6 +129,15 @@ Rack::setupPacketMode(SST::Params& params)
         },
         [this](TimerEvent* ev, uint64_t delay_ps) { timer_->send(delay_ps, ev); },
         [this]() { return nowPs(); });
+    if ( isPortConnected("rlb") ) { // Opera bulk transport via the RotorLB master
+        rlb_link_ = configureLink("rlb", getTimeConverter("1ps"), new SST::Event::Handler<Rack, &Rack::handleRlb>(this));
+        engine_->enableRlb(
+            [this](int s) {
+                Phase p = schedule_.phaseAt(s, nowPs());
+                return p.state == CircuitState::ACTIVE ? p.end_ps : uint64_t(0);
+            },
+            [this](DataEvent* rep) { rlb_link_->send(rep); });
+    }
     const std::string routes = params.find<std::string>("routes_file", "");
     if ( !routes.empty() ) {
         try {
@@ -135,6 +147,12 @@ Rack::setupPacketMode(SST::Params& params)
             getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s\n", id_, e.what());
         }
     }
+}
+
+void
+Rack::handleRlb(SST::Event* ev)
+{
+    engine_->onCommit(static_cast<DataEvent*>(ev));
 }
 
 void
@@ -159,9 +177,18 @@ Rack::setup()
             if ( !(ss >> src >> dst >> bytes >> start_ns) ) continue; // blank/trailing lines
             const int64_t fid = id++;
             if ( src / hpr != id_ ) continue;
+            // Optional 5th column: application tag "bulk" / "lowlat" overrides the size classifier
+            // (Opera Sec 4.2.2: applications may mark flows as bulk, e.g. the shuffle workload).
+            std::string tag;
+            ss >> tag;
+            bool bulk = static_cast<uint64_t>(bytes) >= lowlat_cutoff_;
+            if ( tag == "bulk" ) bulk = true;
+            else if ( tag == "lowlat" ) bulk = false;
+            else if ( !tag.empty() )
+                getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: bad flow tag '%s' (bulk|lowlat)\n", id_, tag.c_str());
             Flow f { fid, static_cast<int>(src), static_cast<int>(dst), static_cast<uint64_t>(bytes),
                      static_cast<uint64_t>(start_ns) * 1000,
-                     static_cast<uint8_t>(static_cast<uint64_t>(bytes) < lowlat_cutoff_ ? DataEvent::LOWLAT : DataEvent::BULK) };
+                     static_cast<uint8_t>(bulk ? DataEvent::BULK : DataEvent::LOWLAT) };
             if ( f.dst_host / hpr == id_ ) continue; // intra-rack flows never touch the network
             engine_->addFlow(f);
         }

@@ -20,7 +20,7 @@
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
-| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.3 done |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.4 done |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
@@ -370,7 +370,9 @@ docs/papers/                 # the PDFs
     stalls;
   - FCT for single small flows matches the analytic minimum.
 
-### ☐ 3.4 Bulk transport and flow classification
+### ☑ 3.4 Bulk transport and flow classification
+*Status: done (merged 2026-11-11 at Godwin's request). Godwin has not reviewed it yet; see [`docs/review-queue.md`](docs/review-queue.md).*
+
 - **Deliverables:**
   - RotorLB extended for offset reconfiguration (per-switch slots);
   - host-side holding of bulk data until the ToR polls during a direct slot;
