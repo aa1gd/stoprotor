@@ -422,3 +422,19 @@ Format:
   - The 256-rack sweep took 82 min with 2 workers at ≤ 1.4 GB each. Godwin approved this
     run, as required for runs over 10 min.
 - **Not done (optional stretch):** Fig 10 (flow-level FCT) and Fig 12 (responsiveness).
+
+## 2026-11-10 — P3.1 Opera topology and slice schedule
+- Author/session: Godwin (Claude Code), worktree while the P1.6 sweep ran.
+- Done: `tools/rotortools/opera.py`: `load_opera_sim` (authors' htsim topology file: 108 racks,
+  6 switches x 18 matchings, 324 subslices), `opera_layout` (our generator, D11), `to_schedule`
+  (offset Opera schedule: dwell u slices, switch s offset s slices), per-slice routing graphs (u - 1
+  switches), connectivity / path-length / pair-coverage analysis, CLI `python3 -m rotortools.opera`.
+  `experiments/opera/fig4/` (results in `results/opera/fig4/`, 14 s). The PLAN's
+  `rotortools.topology.opera(N, u, seed)` lives in its own module as `rotortools.opera.opera_layout`.
+- Evidence: imported schedule reproduces **all 324 subslices x 648 ports exactly**; all 108 slices
+  connected; every pair directly connected once per cycle; path-length CDF {1: 0.046, 2: 0.214,
+  3: 0.643, 4: 0.985, 5: 1.0} vs paper Fig 4 ≈ {0.03, 0.20, 0.65, 1.0} and Sec 4.1 "worst case 5
+  hops"; our generator: identical within 0.001; u=7 expander {0.054, 0.333, 0.92, 1.0} vs ≈ {0.04,
+  0.33, 0.95, 1.0}; 3:1 Clos {2: 0.075, 4: 1.0}. SST: one 6.534 ms cycle of the imported Opera:
+  every rack hears all 107 peers, 0 drops, 0 mismatches, 0.19 s. Cycle = 10.8 ms at 100 µs slices.
+- Finding: authors' file uses 60.5 µs slices, not the paper's 100 µs (deviation #10).
