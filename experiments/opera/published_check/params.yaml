@@ -19,7 +19,7 @@ cases:
     opera_published: "Figure9_websearch/opera/sim/FCT_cwnd20_{load}perc_LL_5paths.txt"
     workload: websearch.csv
     load: 5
-    window_s: 0.3
+    window_s: 0.15
     drain_s: 0.1
     cutoff_bytes: 30000000
     rlbflow: 100000

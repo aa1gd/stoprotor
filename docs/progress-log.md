@@ -545,3 +545,41 @@ Format:
     small flow. Ours equals the analytic minimum.
 - Runtime: about 6 minutes total. opera-sim takes 117 s and 180 s at ≤ 2.0 GB; our SST takes
   18 s and 35 s.
+
+## 2026-11-11 — P3.6 Opera replication experiments (Figs 7, 8, 9)
+- Author/session: Godwin (Claude Code). Full-scale runs approved by Godwin; they ran overnight
+  one at a time under `STOPROTOR_MEM=5g`.
+- Done:
+  - `rotortools.operasim.published` fetches the authors' published flow files and outputs
+    (sparse checkout, `.cache/`).
+  - `rotortools.fctstats` ports `plotter.m` (per-size mean / p99, Matlab percentile).
+  - `rotortools.operaexp` runs a figure's loads with resumable `runs.csv`, censors sizes with
+    unfinished flows, and adds a per-flow comparison limited to flows that finished inside the
+    arrival window.
+  - Packet-mode `Util` sampler (opera-sim's ToR→host definition).
+  - `experiments/opera/{fig7,fig8,fig9,published_check}/`; Opera Fig 7 and Fig 9 `--quick` in
+    the smoke tests.
+  - Deviation #10 decided (the file's 60.5 µs timing), deviation #14, D15.
+- Evidence (`docs/results/opera.md`):
+  - **Fig 8:** p99 64.3 ms; the authors' published run of the same file gives 64.4 ms; the
+    paper says ≈ 60 ms vs 223–227 ms for the baselines. Peak throughput 0.95 vs 0.97.
+  - **Fig 7:** at 25% the baselines' short-flow p99s are 35–50× their 1% means, while Opera's
+    are about 2× (about 3× at 40%). Low-latency 1–15 MB flows match the published ones per flow
+    within 2% at every load. Bulk is 10–25% faster than the published files, but the
+    published-output check shows ours equals opera-sim built from the pinned commit exactly
+    (ratio 1.0000, 30 MB–1 GB). The published bulk numbers come from a different build.
+  - **Fig 9:** at 1% load ours matches the published runs within 6% above 10 KB. At 5–10%,
+    our p99s are 1.2–1.7× the published ones. opera-sim itself on our 1-path file is 1.2–1.3×
+    its published 5-path run, and ours is within 2–3% of it, so the gap is the unpublished
+    topology. 10% load completes (Opera's limit, per the paper).
+  - 0 switch drops and 0 RTOs in every run except Fig 9 at 10%: 1 drop and 88 RTOs out of
+    about 55M packets. The drop matches opera-sim's own behavior (`pipe.cpp` drops NDP packets
+    reaching a reconfiguring rotor).
+  - Tests: 142 pytest passed; smoke tests include Opera Fig 7 and Fig 9 `--quick`.
+- Runtime: Fig 7 70 min (≤ 1.3 GB); Fig 8 4.8 min (1.6 GB); Fig 9 56 min (≤ 3.8 GB);
+  published-output check 78 min (opera-sim ≤ 2.4 GB).
+- Left over:
+  - **Stretch:** Figs 10, 11, and the hybrid RotorNet curves.
+  - **Optional:** a longer Fig 7 run at high load to get bulk statistics without window bias
+    (about 3 h per load for 10 s of arrivals).
+

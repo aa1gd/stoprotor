@@ -5,16 +5,16 @@ Separates "our simulator differs from opera-sim" from "the published run differs
 we can build" (different build, or the unpublished 5-path topology for Fig 9, deviations #4, #14).
 Per flow size: the plotter.m statistic (mean at 1% load, p99 otherwise) for all three, and the
 median per-flow FCT ratio over flows matched by (src, dst, bytes, start).
-Outputs: results/opera/published_check/{summary.csv, per_flow_<case>.csv}; raw/ is gitignored.
+Outputs: results/opera/published_check/summary.csv; raw/ (gitignored) holds each simulator's FCTs and
+per_flow_<case>.csv.
 
 Run inside the container:  python3 experiments/opera/published_check/run.py [--cases fig7_1 ...]
-(opera-sim is single-threaded and slow: tens of minutes per case; resumable per simulator).
+(opera-sim is single-threaded and slow: 10-60 min per case; resumable per simulator).
 """
 
 import argparse
 import time
 
-import numpy as np
 import pandas as pd
 
 from rotortools import experiment as ex
