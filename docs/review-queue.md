@@ -18,12 +18,16 @@ it and add your name and the date.
   generalizes it to the RotorNet mode.
 
 ## ☐ PR #19 — [P3.5] Cross-validation against opera-sim
+- **Decided (Godwin 2026-11-11):** the < 10 KB difference is small; noted as deviation #16.
 - **The < 10 KB gap:** ours is 17–20% faster. opera-sim adds a constant 2–4.5 µs to every small
   flow, and the root cause inside opera-sim is not pinned down (`docs/results/opera.md`).
 - **Flow matching** (`experiments/opera/xval/run.py`, `match()`): start times round-trip through
   opera-sim's 6-decimal millisecond output.
 
-## ☐ PR (P3.6) — Opera replication experiments (Figs 7, 8, 9), run overnight 2026-11-11
+## ☐ PR #20 (P3.6) — Opera replication experiments (Figs 7, 8, 9), run overnight 2026-11-11
+- **Decided (Godwin 2026-11-11):** no full 10 s Fig 7 runs for now (noted in #14); the
+  published-file difference is noted, not pursued (#15); Fig 9 is good enough for now (#14).
+  Recorded in `docs/results/opera.md`, "Decisions on the remaining differences".
 - **Arrival windows (deviation #14):** Fig 7 simulates 0.1–2 s of the authors' 10 s flow files.
   Low-latency comparisons are unaffected (in-window per-flow ratio 0.98–1.00). Bulk at 25–40%
   is window-biased, and 1 GB flows are censored at loads ≥ 10%. Is a longer high-load run

@@ -290,6 +290,18 @@ and 1.4 GB. The published run used the 5-path topology; ours and opera-sim built
   authors' published 5-path run. That is the size of the Fig 9 gap at 5% load, so the gap
   comes from the unpublished topology (deviations #4, #14), not from our simulator.
 
+## Decisions on the remaining differences (Godwin, 2026-11-11)
+
+- **Fig 7 arrival windows** (deviation #14): the full 10 s Datamining runs (about 3 h per load)
+  are **omitted for now**. Bulk statistics at 25–40% load stay window-biased, and 1 GB flows
+  stay censored at loads of 10% and up.
+- **The authors' published Fig 7 bulk numbers** (deviation #15) differ from opera-sim built
+  from the pinned commit. Noted; not pursued further.
+- **Fig 9** (deviation #14): the 1.2–1.7× gap at 5–10% load comes from the unpublished
+  5-path topology. **Accepted as reproduced for now.**
+- **Flows under 10 KB** (deviation #16) are 17–20% faster than opera-sim, a constant few-µs
+  offset. Noted as a small difference.
+
 ## Summary
 
 | Figure | Status | Key number (paper → ours) |
