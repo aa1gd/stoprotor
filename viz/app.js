@@ -13,7 +13,7 @@ const QLABEL = {
 
 const $ = (id) => document.getElementById(id);
 const state = { trace: null, series: null, k: 0, rack: 0, which: "start", timer: null, name: "",
-                kinds: new Set(M.KINDS), focus: false };
+                kinds: new Set(M.KINDS), focus: false, scenarios: [], scenario: null };
 
 // ---------------------------------------------------------------------------------- helpers
 function el(tag, attrs = {}, parent = null, text = null) {
@@ -107,7 +107,12 @@ async function loadUrl(url) {
   try {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    state.scenario = state.scenarios.find((s) => `scenarios/${s.file}` === url) || null;
+    const u = new URL(location.href);
+    u.searchParams.set("trace", url);
+    history.replaceState(null, "", u);
     setTrace(await r.json(), url.split("/").pop());
+    renderGuide();
   } catch (e) {
     showError(`Could not load ${url}: ${e.message}. ` +
       `If you opened this page as a file, use "Open trace…" or serve it with scripts/dev.sh viz.`);
@@ -118,7 +123,9 @@ $("file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
+    state.scenario = null;
     setTrace(JSON.parse(await f.text()), f.name);
+    renderGuide();
   } catch (err) {
     showError(`Cannot read ${f.name}: ${err.message}`);
   }
@@ -132,6 +139,7 @@ async function initScenarios() {
     if (r.ok) list = await r.json();
   } catch { /* file:// or no index: fine */ }
   const sel = $("scenario");
+  state.scenarios = list;
   if (list.length) {
     sel.hidden = false;
     for (const s of list) {
@@ -140,7 +148,12 @@ async function initScenarios() {
       o.textContent = s.title;
       sel.appendChild(o);
     }
-    sel.addEventListener("change", () => loadUrl(`scenarios/${sel.value}`));
+    sel.addEventListener("change", () => {
+      const u = new URL(location.href);
+      for (const k of ["step", "rack", "focus", "kinds", "which"]) u.searchParams.delete(k);
+      history.replaceState(null, "", u);
+      loadUrl(`scenarios/${sel.value}`);
+    });
   }
   const wanted = params.get("trace");
   if (wanted) {
@@ -153,12 +166,51 @@ async function initScenarios() {
   }
 }
 
+// ---------------------------------------------------------------------------------- guide
+function renderGuide() {
+  const g = state.scenario;
+  $("guide").hidden = !g;
+  if (!g) return;
+  $("guide-title").textContent = g.title;
+  $("guide-summary").textContent = g.summary;
+  const ul = $("guide-watch");
+  clear(ul);
+  for (const w of g.watch) {
+    const li = document.createElement("li");
+    li.textContent = w;
+    ul.appendChild(li);
+  }
+  const tour = $("guide-tour");
+  clear(tour);
+  $("guide-tour-text").textContent = g.tour.length ? "Tour: click a stop to jump there." : "";
+  g.tour.forEach((stop, i) => {
+    const b = document.createElement("button");
+    b.textContent = `${i + 1}. ${stop.label}`;
+    b.onclick = () => applyStop(stop, b);
+    tour.appendChild(b);
+  });
+}
+
+function applyStop(stop, button) {
+  stopPlaying();
+  state.rack = stop.rack ?? state.rack;
+  state.focus = !!stop.focus;
+  $("focus").checked = state.focus;
+  state.kinds = new Set(stop.kinds || M.KINDS);
+  state.which = stop.which || "start";
+  document.querySelector(`input[name="which"][value="${state.which}"]`).checked = true;
+  for (const b of $("guide-tour").children) b.classList.toggle("active", b === button);
+  $("guide-tour-text").textContent = stop.text || "";
+  go(stop.step ?? 0);
+}
+
 // ---------------------------------------------------------------------------------- controls
 function go(k) {
   if (!state.trace) return;
   state.k = Math.max(0, Math.min(state.trace.steps.length - 1, k));
   render();
 }
+function stopPlaying() { stop(); }
 function stop() {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
@@ -328,14 +380,13 @@ function renderRack(v) {
   clear(svg);
   const W = 440, H = 230, padL = 34, padB = 28, padT = 8;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const ymax = Math.max(1, ...rows.flatMap((row) => [row.L, row.N, row.H].map((b) => M.cs(b, cb))));
+  const nt = M.niceTicks(Math.max(1, ...rows.flatMap((row) => [row.L, row.N, row.H].map((b) => M.cs(b, cb)))));
+  const ymax = nt.top;
   const y = (val) => H - padB - (val / ymax) * (H - padB - padT);
   const ax = el("g", { class: "axis" }, svg);
-  const ticks = 4;
-  for (let i = 0; i <= ticks; i++) {
-    const val = (ymax * i) / ticks;
+  for (const val of nt.ticks) {
     el("line", { x1: padL, x2: W, y1: y(val), y2: y(val), stroke: "#ecebe6" }, ax);
-    el("text", { x: padL - 4, y: y(val), "text-anchor": "end", "dominant-baseline": "central" }, ax, val.toFixed(1));
+    el("text", { x: padL - 4, y: y(val), "text-anchor": "end", "dominant-baseline": "central" }, ax, val.toFixed(nt.decimals));
   }
   const groupW = (W - padL) / rows.length;
   const barW = Math.min(16, (groupW - 8) / 3);
@@ -387,14 +438,14 @@ function lineChart(svg, values, opts) {
   const W = 560, H = 170, padL = 46, padR = 10, padT = 10, padB = 24;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const n = values[0].data.length;
-  const ymax = opts.ymax ?? Math.max(1e-9, ...values.flatMap((s) => s.data));
+  const nt = M.niceTicks(opts.ymax ?? Math.max(1e-9, ...values.flatMap((s) => s.data)));
+  const ymax = nt.top;
   const x = (i) => padL + (n === 1 ? 0.5 : i / (n - 1)) * (W - padL - padR);
   const y = (val) => H - padB - (val / ymax) * (H - padT - padB);
   const ax = el("g", { class: "axis" }, svg);
-  for (let i = 0; i <= 4; i++) {
-    const val = (ymax * i) / 4;
+  for (const val of nt.ticks) {
     el("line", { x1: padL, x2: W - padR, y1: y(val), y2: y(val), stroke: "#ecebe6" }, ax);
-    el("text", { x: padL - 5, y: y(val), "text-anchor": "end", "dominant-baseline": "central" }, ax, opts.fmt(val));
+    el("text", { x: padL - 5, y: y(val), "text-anchor": "end", "dominant-baseline": "central" }, ax, opts.fmt(val, false, nt.decimals));
   }
   const tickEvery = Math.max(1, Math.ceil(n / 12));
   for (let i = 0; i < n; i += tickEvery)
@@ -417,7 +468,7 @@ function lineChart(svg, values, opts) {
 function renderTimeline() {
   const s = state.series;
   lineChart($("chart-thr"), [{ label: "throughput", color: COLOR.direct, data: s.map((p) => p.throughput) }],
-    { ymax: 1, fmt: (v) => v.toFixed(2) });
+    { ymax: 1, fmt: (v, tip, dec) => v.toFixed(tip ? 3 : dec) });
   legend($("queued-legend"), [
     { color: COLOR.direct, label: "local (L)", line: true },
     { color: COLOR.second_hop, label: "two-hop (N + H)", line: true },

@@ -1,4 +1,160 @@
 [
-  {"file": "rotornet/dev-8rack.trace.json",
-   "title": "RotorNet · 8 racks · RotorLB · permutation + random (development trace)"}
+ {
+  "file": "rotornet/1-uniform.trace.json",
+  "title": "1 · Uniform traffic: one-hop is already optimal",
+  "summary": "8 racks, 4 rotor switches (2 slots per cycle; switch S3 is idle in slot 2, the 'fill factor' 7/8). Every rack has exactly one circuit-slot of data for every other rack.",
+  "watch": [
+   "Every byte goes direct (blue): RotorLB sends 0 bytes indirectly, because each destination's queue already fills its own circuit, so receivers have no spare buffer to accept two-hop traffic (bufferavail = 0).",
+   "Everything is delivered by the end of slot 2 — one full matching cycle, since each pair is connected exactly once per cycle.",
+   "Throughput per slot equals the fraction of circuits that exist: S3 is idle in slot 2, so slot 2 delivers less than slot 1."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: all direct",
+    "step": 0,
+    "rack": 0,
+    "text": "Only blue arrows: one per circuit."
+   },
+   {
+    "label": "Slot 2: S3 idle",
+    "step": 1,
+    "rack": 0,
+    "text": "One of the four switches has no matching this slot, so fewer circuits (fill factor)."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/2-permutation-direct.trace.json",
+  "title": "2 · Permutation, one-hop only: the skew problem",
+  "summary": "Each rack sends 4 circuit-slots only to its neighbour (rack i -> i+1). With one-hop forwarding a rack can only use the single circuit to that neighbour, once per cycle.",
+  "watch": [
+   "Each rack sends one blue arrow per cycle; its other circuits sit idle. Throughput averages 0.125: one of each rack's 4 uplinks, in one of the 2 slots of each cycle (1/8).",
+   "It takes 8 slots (4 cycles) to drain — compare with scenario 3."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: one circuit busy per rack",
+    "step": 0,
+    "rack": 0,
+    "focus": true,
+    "text": "Rack 0 only talks to rack 1, so only that circuit carries data."
+   },
+   {
+    "label": "Slot 2: rack 0 is idle",
+    "step": 1,
+    "rack": 0,
+    "focus": true,
+    "text": "Rack 0 is not connected to rack 1 this slot: nothing to send."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/3-permutation-rotorlb.trace.json",
+  "title": "3 · Same permutation with RotorLB: two-hop load balancing",
+  "summary": "Same demand as scenario 2, but RotorLB offers spare capacity on every circuit to its peers and relays their traffic one extra hop (Valiant load balancing).",
+  "watch": [
+   "Slot 1 already has aqua arrows: racks forward their neighbour-bound traffic through every connected rack (new indirect).",
+   "From slot 2 on, orange arrows deliver that stored traffic on its second hop — never in the same slot it arrived (look at H vs N in the rack panel).",
+   "The same 32 circuit-slots of traffic are delivered in 3 slots instead of 8 with one-hop (peak throughput 0.50 vs 0.188)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: rack 0 spreads its traffic",
+    "step": 0,
+    "rack": 0,
+    "focus": true,
+    "kinds": [
+     "direct",
+     "indirect"
+    ],
+    "text": "Rack 0 sends direct to rack 1 and indirect (aqua) to its other peers, as accepted."
+   },
+   {
+    "label": "Slot 1, slot end: held two-hop data",
+    "step": 0,
+    "rack": 2,
+    "which": "end",
+    "text": "Rack 2's H bars: data it accepted this slot, forwardable only from the next slot."
+   },
+   {
+    "label": "Slot 2: second hops",
+    "step": 1,
+    "rack": 1,
+    "focus": true,
+    "kinds": [
+     "second_hop"
+    ],
+    "text": "Orange arrows into rack 1 carry rack 0's traffic that went through intermediates."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/4-paper-fig5.trace.json",
+  "title": "4 · RotorNet paper Fig 5 worked example (racks 0-3 = R1-R4)",
+  "summary": "Replays Fig 5 / Sec 5.2. R1 (rack 0) starts with 0.75 local + 0.25 stored for R2 and 0.25 local + 0.5 stored for R3; R2 (rack 1) has 1 unit each for R3 and R4. Slot 1 connects R1<->R2. Units: 1 = one circuit-slot.",
+  "watch": [
+   "Phase 1: R1 fills its circuit to R2 with the 0.25 stored (orange) + 0.75 local (blue).",
+   "Phase 2: R2 offers 1 unit each for R3 and R4. R1 can buffer only 1 - 0.75 = 0.25 more for R3, so it accepts 0.25 for R3 and 0.75 for R4 (rack panel, RotorLB table).",
+   "Phase 3: R2 forwards exactly that (aqua arrow 1 -> 0, parts: R3 0.25, R4 0.75)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1 · R1's view",
+    "step": 0,
+    "rack": 0,
+    "text": "Rack 0's RotorLB table: 'we accept' 1.00 from rack 1 = 0.25 (R3) + 0.75 (R4)."
+   },
+   {
+    "label": "Slot 1 · R1 at slot end",
+    "step": 0,
+    "rack": 0,
+    "which": "end",
+    "text": "H bars at rack 0: the 0.25 for R3 and 0.75 for R4 just received from R2."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/5-elephant.trace.json",
+  "title": "5 · One elephant flow + light background: bounded two-hop delivery",
+  "summary": "Rack 0 has 6 circuit-slots for rack 5 (one-hop alone would need 6 cycles = 12 slots); 10 random pairs carry 0.25 each.",
+  "watch": [
+   "RotorLB relays the elephant through racks 1, 2, 3, 4, 6, 7 (aqua from rack 0, parts 'dst 5').",
+   "Every relayed byte reaches rack 5 within 2 slots of its first hop, inside the N_m + 1 = 3 slot bound (orange arrows into rack 5, src 0).",
+   "All traffic is delivered by slot 3 instead of 12."
+  ],
+  "tour": [
+   {
+    "label": "Elephant leaves rack 0",
+    "step": 0,
+    "rack": 0,
+    "focus": true,
+    "kinds": [
+     "direct",
+     "indirect"
+    ],
+    "text": "Direct to rack 5 when connected, otherwise indirect through accepting peers."
+   },
+   {
+    "label": "Arrivals at rack 5",
+    "step": 1,
+    "rack": 5,
+    "focus": true,
+    "kinds": [
+     "direct",
+     "second_hop"
+    ],
+    "text": "Second hops (orange) deliver the relayed elephant data."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/6-mixed.trace.json",
+  "title": "6 · Sandbox: permutation + random pairs",
+  "summary": "A busier mix to explore freely: click racks, toggle traffic kinds, and compare slot start vs end.",
+  "watch": [
+   "Use 'show only transfers touching the selected rack' to follow one rack.",
+   "Everything drains by slot 5."
+  ],
+  "tour": []
+ }
 ]

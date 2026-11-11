@@ -78,6 +78,19 @@ for (const path of traces) {
   });
 }
 
+test("niceTicks: exact, readable axis labels", () => {
+  const t = M.niceTicks(1.0);
+  assert.deepEqual(t.ticks, [0, 0.25, 0.5, 0.75, 1]);
+  assert.equal(t.decimals, 2);                       // 0.25 must not print as "0.3"
+  assert.deepEqual(M.niceTicks(4.5).ticks, [0, 2, 4, 6].filter((v) => v <= M.niceTicks(4.5).top));
+  assert.ok(M.niceTicks(4.5).top >= 4.5);
+  for (const m of [0.07, 0.9, 1, 1.2, 3.3, 17, 980, 1.95e6]) {
+    const n = M.niceTicks(m);
+    assert.ok(n.top >= m && n.ticks.length <= 7 && n.ticks.length >= 2, `max ${m}`);
+    for (const v of n.ticks) assert.equal(Number(v.toFixed(n.decimals)), v, `label exact for ${v}`);
+  }
+});
+
 test("formatting helpers", () => {
   assert.equal(M.fmtBytes(0), "0 B");
   assert.equal(M.fmtBytes(112500), "112.5 kB");

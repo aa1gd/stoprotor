@@ -1,0 +1,24 @@
+# Review queue: merged work a human has not reviewed yet
+
+Godwin asked on 2026-11-11 for these PRs to be merged so work could continue, with a note to
+come back to them. Each item lists what deserves a close look. When you have reviewed one, tick
+it and add your name and the date.
+
+## ☐ PR #18 — [P3.4] Bulk transport and flow classification
+- **D14 (`docs/decisions.md`, `docs/design/opera-bulk.md` §5):** we ported opera-sim's
+  centralized, per-host `RlbMaster` faithfully, instead of reusing our per-rack RotorLB from
+  step 1.4.
+- **Interpretation of the acceptance criterion.** PLAN says "a lone 100 MB flow achieves ≥ 90% of
+  line rate over its direct slots". We test the steady-state rate against the rate a host can
+  use: 95% on 24 racks, 97% on 108. End to end, the 100 MB FCT gives 8.21 Gb/s, because two-hop
+  needs about 2 cycles of pipeline fill (`tests/python/test_bulk.py`).
+- **Deviation #13:** stale bulk expires in the host NIC (`PacketEngine::rlbPurgeStale`). Without
+  it, a short low-latency burst triggered a self-sustaining NACK storm.
+- **`RlbMaster::decide`:** the rule "every switch whose new matching started within this tick"
+  generalizes it to the RotorNet mode.
+
+## ☐ PR #19 — [P3.5] Cross-validation against opera-sim
+- **The < 10 KB gap:** ours is 17–20% faster. opera-sim adds a constant 2–4.5 µs to every small
+  flow, and the root cause inside opera-sim is not pinned down (`docs/results/opera.md`).
+- **Flow matching** (`experiments/opera/xval/run.py`, `match()`): start times round-trip through
+  opera-sim's 6-decimal millisecond output.
