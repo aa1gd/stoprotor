@@ -1,0 +1,27 @@
+# Three-way check (PLAN 3.6): for a window of an authors' flow file, compare
+#   ours (rotorsim, SST) | opera-sim built in our container (commit c098613) | the authors' published output.
+# fig7_1: Datamining 1%: our bulk (>= 15 MB) FCTs are ~14 ms below the published ones, while step 3.5
+#         found ours == container opera-sim on bulk. Is the published file from a different build?
+# fig9_5: Websearch 5%: our p99s are 1.2-1.7x the published (5-path topology, not available).
+#         Does the container opera-sim with the 1-path file land on ours or on theirs?
+cases:
+  fig7_1:
+    opera_flows: "Figure7_datamining/opera/traffic_gen/flows_{load}percLoad_10sec_648hosts.htsim"
+    opera_published: "Figure7_datamining/opera/sim/FCT_pfab_cwnd20_{load}perc.txt"
+    workload: datamining.csv
+    load: 1
+    window_s: 0.5
+    drain_s: 1.1        # 1 GB flows take ~0.95 s
+    cutoff_bytes: 15000000
+    rlbflow: 0
+  fig9_5:
+    opera_flows: "Figure9_websearch/opera/traffic_gen/flows_{load}percLLload_1sec_648hosts.htsim"
+    opera_published: "Figure9_websearch/opera/sim/FCT_cwnd20_{load}perc_LL_5paths.txt"
+    workload: websearch.csv
+    load: 5
+    window_s: 0.3
+    drain_s: 0.1
+    cutoff_bytes: 30000000
+    rlbflow: 100000
+rlb_epsilon_ns: 48800
+seed: 1
