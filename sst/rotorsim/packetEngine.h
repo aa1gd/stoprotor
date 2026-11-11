@@ -75,6 +75,7 @@ struct Flow
 class PacketEngine
 {
 public:
+    static constexpr uint64_t kInNic = UINT64_MAX; // unacked packet still queued in its host NIC
     using SendUplink = std::function<void(int uplink, DataEvent* pkt, uint64_t delay_ps)>;
     using Schedule   = std::function<void(TimerEvent* ev, uint64_t delay_ps)>;
     using Now        = std::function<uint64_t()>;
@@ -112,7 +113,7 @@ private:
         uint32_t                           pkt_payload = 0;  // min(flow bytes, mtu)
         uint64_t                           next_new    = 0;  // byte offset of the next new packet
         std::deque<uint64_t>               rtx;              // seqs to retransmit (NACK / RTO)
-        std::map<uint64_t, uint64_t>       unacked;          // seq -> last send time (ps)
+        std::map<uint64_t, uint64_t>       unacked;          // seq -> time it left the NIC (ps), or kInNic
         uint64_t                           acked = 0;
         bool                               done  = false;
     };

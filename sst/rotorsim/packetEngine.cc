@@ -229,6 +229,13 @@ PacketEngine::startTx(int port)
     const uint64_t tx  = txPs(pkt->bytes, p.Bps);
     switch ( kindOf(port) ) {
     case HOST_NIC:
+        if ( pkt->kind == DataEvent::DATA ) { // start the RTO clock now, not while the packet waited in
+            auto s = srcs_.find(static_cast<int64_t>(pkt->flow_id)); // the NIC queue behind other flows
+            if ( s != srcs_.end() ) {
+                auto u = s->second.unacked.find(pkt->seq);
+                if ( u != s->second.unacked.end() ) u->second = now_();
+            }
+        }
         sched_(new TimerEvent(TimerEvent::AT_TOR, port, pkt), tx + cfg_.host_prop_ps);
         break;
     case DOWNLINK:
@@ -394,7 +401,7 @@ PacketEngine::ndpSendData(NdpSrc& s, uint64_t seq)
     pkt->bytes         = s.pkt_payload + cfg_.header_bytes;
     pkt->flow_bytes    = s.flow.bytes;
     pkt->flow_start_ps = s.flow.start_ps;
-    s.unacked[seq]     = now_();
+    s.unacked[seq]     = kInNic; // the RTO clock starts when it leaves the NIC (startTx)
     pkts_tx_++;
     enqueue(localHost(s.flow.src_host), pkt);
 }
@@ -544,7 +551,7 @@ PacketEngine::rtoScan()
     for ( auto& [id, s] : srcs_ ) {
         bool fired = false;
         for ( auto u = s.unacked.begin(); u != s.unacked.end(); ) {
-            if ( now - u->second > cfg_.rto_ps ) {
+            if ( u->second != kInNic && now - u->second > cfg_.rto_ps ) {
                 s.rtx.push_back(u->first);
                 u = s.unacked.erase(u);
                 rtx_rto_++;
