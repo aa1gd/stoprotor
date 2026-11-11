@@ -19,7 +19,7 @@
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
-| 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
+| 2 | RotorNet interactive step-through visualizer | 11/17 | ◐ 2.1 done |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
@@ -288,7 +288,7 @@ docs/papers/                 # the PDFs
 
 ## Phase 2 — RotorNet interactive visualizer
 
-### ☐ 2.1 Step-through visualizer app
+### ☑ 2.1 Step-through visualizer app
 - **Tech:** a static HTML, JS, and SVG app in `viz/`. It has no build step and no CDN;
   any library is vendored into the repo. It is served by a `dev.sh viz` / `dev.ps1 viz` command at
   `http://localhost:8080`, and it can also open a trace through a file picker, which

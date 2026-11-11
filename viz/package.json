@@ -1,0 +1,5 @@
+{
+  "//": "Marks viz/*.js as ES modules for Node (unit tests); browsers ignore this file. No dependencies, no build step.",
+  "type": "module",
+  "private": true
+}

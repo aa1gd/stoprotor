@@ -24,6 +24,10 @@ echo "### rotorsim: our SST element library skeleton (2-4 racks, ~1 s)"
 bash tests/rotorsim/run.sh
 
 echo
+echo "### viz: visualizer data layer (node --test, deterministic stepping, numbers == trace)"
+node --test tests/viz/
+
+echo
 echo "### experiments: every experiment script in --quick mode (~15 s, temp output)"
 bash tests/experiments/run.sh
 

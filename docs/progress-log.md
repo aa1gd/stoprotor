@@ -351,6 +351,44 @@ Format:
   - Its 256-rack sweeps are heavy, so measure at 16, 32, and 64 racks first and ask
     before any run over about 10 min or 4 GB.
 
+## 2026-11-10 — P2.1 Step-through visualizer app
+- **Author/session:** Godwin (Claude Code). Built in a separate worktree while the P1.6
+  256-rack sweep ran.
+- **PR:** see branch `phase2/2.1-visualizer`
+- **Done:** `viz/` is a static app (HTML, ES modules, and SVG; no build step, no CDN):
+  - **Network view:** racks on a circle; the circuits up this slot as chords labelled with
+    their switch; transfers as arrows sized by bytes and colored by kind (direct, second
+    hop, new indirect). Click a legend entry to hide a kind. A "selected rack only" focus
+    mode shows one rack's transfers.
+  - **Panels:**
+    - rotor switch panel: state, matching, pairs, and idle padding slots;
+    - rack panel: L, N, and H queue bars per destination at slot start or end, plus the
+      RotorLB offers and accepts with each peer;
+    - timeline: throughput and queued bytes per slot (click to jump);
+    - transfers table (the table view).
+  - **Interaction:**
+    - controls: first, back, play/pause, forward, last, speed, slider, and keys
+      (←/→, space, Home/End);
+    - hover tooltips everywhere;
+    - URL parameters (`trace`, `step`, `rack`, `focus`, `kinds`, `which`) give deep links;
+    - a scenario dropdown (`viz/scenarios/index.json`) and an "Open trace…" file picker,
+      which works from `file://`.
+  - `scripts/dev.sh viz` and `dev.ps1 viz` serve it at http://localhost:8080.
+  - The image adds `nodejs`.
+  - `viz/scenarios/rotornet/dev-8rack.trace.json` is the development trace (8 racks,
+    4 switches, RotorLB).
+- **Evidence:**
+  - `tests/viz/model.test.mjs` (in `run_all.sh`):
+    - views are identical stepping forward, backward, or by random jumps, and out-of-range
+      steps clamp;
+    - every displayed quantity (delivered, throughput, circuits, transfers, L/N/H totals and
+      per-destination rows, RotorLB message counts, timeline series) equals `trace.json`.
+  - A one-off rendered-DOM check in headless Chrome: the transfers table rows, their
+    circuit-slot values, and the clock match `trace.json` for slots 1, 2, and 6.
+  - Screenshots were reviewed for layout.
+- **Follow-ups:** P2.2 (teaching scenarios with "what to watch for" notes) and P2.3 (docs
+  with screenshots).
+
 ## 2026-11-10 — P1.6 RotorNet replication experiments
 - **Author/session:** Godwin (Claude Code)
 - **PR:** see branch `phase1/1.6-rotornet-figures`

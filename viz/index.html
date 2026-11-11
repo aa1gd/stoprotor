@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rotorsim step-through visualizer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>rotorsim visualizer</h1>
+    <span id="trace-name" class="muted">no trace loaded</span>
+  </div>
+  <div class="loaders">
+    <label class="button">Open trace…<input id="file" type="file" accept=".json,application/json" hidden></label>
+    <select id="scenario" aria-label="Scenario" hidden></select>
+  </div>
+</header>
+
+<p id="description" class="muted description"></p>
+<div id="error" class="error" role="alert" hidden></div>
+
+<section class="controls" aria-label="Time controls">
+  <button id="first" title="First slot (Home)">⏮</button>
+  <button id="prev" title="Previous slot (←)">◀</button>
+  <button id="play" title="Play / pause (space)">▶</button>
+  <button id="next" title="Next slot (→)">▶|</button>
+  <button id="last" title="Last slot (End)">⏭</button>
+  <label class="muted">speed
+    <select id="speed">
+      <option value="0.5">0.5 slot/s</option>
+      <option value="1" selected>1 slot/s</option>
+      <option value="2">2 slots/s</option>
+      <option value="4">4 slots/s</option>
+    </select>
+  </label>
+  <input id="slider" type="range" min="0" max="0" value="0" aria-label="Slot">
+  <span id="clock" class="clock"></span>
+</section>
+
+<main>
+  <section class="panel network-panel">
+    <div class="panel-head">
+      <h2>Network <span class="muted" id="net-sub"></span></h2>
+      <div class="legend toggles" id="kind-legend" aria-label="Show/hide transfer kinds"></div>
+    </div>
+    <label class="focus muted"><input type="checkbox" id="focus"> show only transfers touching the selected rack</label>
+    <svg id="network" viewBox="-330 -330 660 660" role="img" aria-label="Racks, circuits and transfers in this slot"></svg>
+    <p class="hint muted">Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).</p>
+  </section>
+
+  <section class="side">
+    <div class="panel">
+      <h2>Rotor switches</h2>
+      <div id="switches"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2 id="rack-title">Rack</h2>
+        <div class="toggle" role="radiogroup" aria-label="Queue snapshot">
+          <label><input type="radio" name="which" value="start" checked> slot start</label>
+          <label><input type="radio" name="which" value="end"> slot end</label>
+        </div>
+      </div>
+      <div class="legend" id="queue-legend"></div>
+      <svg id="rack-bars" role="img" aria-label="Selected rack's queues by destination"></svg>
+      <div id="rack-rlb"></div>
+    </div>
+  </section>
+
+  <section class="panel timeline-panel">
+    <h2>Timeline <span class="muted">(click a slot to jump)</span></h2>
+    <div class="charts">
+      <figure><figcaption>Throughput per slot (relative to circuit-up capacity)</figcaption><svg id="chart-thr"></svg></figure>
+      <figure><figcaption>Queued at slot end (bytes)</figcaption><div class="legend" id="queued-legend"></div><svg id="chart-queued"></svg></figure>
+    </div>
+  </section>
+
+  <section class="panel table-panel">
+    <h2>Transfers this slot <span class="muted">(table view)</span></h2>
+    <table id="transfers"><thead><tr><th>kind</th><th>switch</th><th>from → to</th><th>via</th><th>bytes</th><th>circuit-slots</th><th>parts</th></tr></thead><tbody></tbody></table>
+  </section>
+</main>
+
+<div id="tooltip" class="tooltip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

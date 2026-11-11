@@ -6,6 +6,7 @@
 #   scripts/dev.sh test                      run the test suite inside the container
 #   scripts/dev.sh run <cmd> [args...]       run any command in the container, e.g.
 #                                              scripts/dev.sh run sst --version
+#   scripts/dev.sh viz                       serve the visualizer at http://localhost:8080
 #
 # Engine: podman if installed, else docker. Override with CONTAINER_ENGINE=docker|podman.
 # Memory cap per container: 8g by default. Override with STOPROTOR_MEM=12g.
@@ -60,10 +61,16 @@ case "$cmd" in
     [[ $# -ge 1 ]] || { echo "usage: scripts/dev.sh run <cmd> [args...]" >&2; exit 2; }
     exec "$ENGINE" run "${run_args[@]}" "$IMAGE" "$@"
     ;;
+  viz)
+    port="${STOPROTOR_VIZ_PORT:-8080}"
+    echo "Visualizer: http://localhost:$port   (Ctrl-C to stop)"
+    exec "$ENGINE" run "${run_args[@]}" -p "127.0.0.1:$port:8080" "$IMAGE" \
+      python3 -m http.server 8080 --bind 0.0.0.0 --directory /work/viz
+    ;;
   help|-h|--help)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
-    echo "unknown command: $cmd (try: build | shell | test | run)" >&2; exit 2
+    echo "unknown command: $cmd (try: build | shell | test | run | viz)" >&2; exit 2
     ;;
 esac
