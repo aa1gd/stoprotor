@@ -171,9 +171,9 @@ Format:
   - Phase 0 is complete apart from the optional 0.6 (CI and prebuilt image).
   - Next step: P1.1 (rotorsim design note and SST element skeleton).
 
-## 2026-11-10 — P1.1 Design note and element-library skeleton (awaiting review)
+## 2026-11-10 — P1.1 Design note and element-library skeleton
 - **Author/session:** Godwin (Claude Code)
-- **PR:** see branch `phase1/1.1-rotorsim-skeleton` (left open for design review)
+- **PR:** #6
 - **Done:**
   - `docs/design/rotorsim.md`: components, wiring, time model, schedule format, events,
     rack internals, fluid-mode RotorLB semantics mapped line by line to `RotorLB.m`,
@@ -200,6 +200,8 @@ Format:
 - **Findings:**
   - SST 16 puts `Statistic<T>` in `SST::Statistics`.
   - The SST Python config can import `rotortools`, because `PYTHONPATH` is honored.
-- **Follow-ups:**
-  - Godwin or Isabel to review the design note, especially the §12 questions.
-  - After approval, P1.2 (RotorNet matching and schedule generators).
+- **Review:** Godwin approved the design and answered §12 (D9):
+  - a stopped rotor carries on from where it stopped;
+  - hosts stay inside `Rack`;
+  - the visualizer steps per timeslot.
+- **Follow-ups:** next is P1.2 (RotorNet matching and schedule generators).

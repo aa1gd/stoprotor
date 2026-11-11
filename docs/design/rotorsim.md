@@ -1,7 +1,7 @@
 # `rotorsim` — SST element library design (PLAN step 1.1)
 
-Status: **draft for review** (Godwin, Isabel). Everything in Phases 1–5 builds on this, so
-please push back on anything that looks wrong *now*. Open questions are collected in §12.
+Status: **approved** by Godwin on 2026-11-10. The answers to the open questions are
+recorded in §12 and in `docs/decisions.md` D9.
 
 ## 1. Goals
 
@@ -66,10 +66,13 @@ is selected in the Python config. Slots are added in the step that first needs t
   - **Opera:** `o_s = s · slice`, `D = u · slice`, and `slice = ε + r = 90 + 10 µs`
     (Opera Sec 4.1, Fig 6). Exactly one switch reconfigures per slice.
   - **StopRotor:** the controller can hold a switch in `STOPPED` (the circuit stays up and
-    the matching index stays the same). When it resumes, the switch continues on a new
-    timeline. **Which timeline is an open design question** (§12, Q1). The code
-    represents a schedule change as a new `(o_s, start index)` epoch, so either answer
-    fits.
+    the matching index stays the same). **When it resumes, it carries on from where it
+    stopped** (§12, Q1, decided). It finishes the current dwell and then advances to the
+    next matching, so its timeline shifts by the stop duration. In the code this is a new
+    epoch: `o_s += stop duration`. Consequence: under Opera offsets, two switches can now
+    reconfigure in the same slice. Phase 5 must therefore compute routes from the *live*
+    map, excluding every switch that's reconfiguring, rather than from the static per-slice
+    tables.
 - **Schedule file** (`rotorsim-schedule 1`). This is the single source of truth: every
   component loads the same file. This models the paper's assumption that ToRs know the
   global schedule through PTP synchronization (Opera Sec 3.5). The file is written by
@@ -220,18 +223,23 @@ The pieces are already in this design, so Phase 5 needs no restructuring:
 | 1.4 | The Fig 5 worked example; identical per-cycle output against `RotorLB.m` (16 racks, crossover matchings); the `N_m + 1` delivery bound; byte conservation. |
 | 1.6 | Paper figures. Scale is 16 racks, then 256 racks only after measuring time and memory at 16, 32, and 64. |
 
-## 12. Open questions for reviewers
+## 12. Questions for reviewers (answered 2026-11-10 by Godwin)
 
 1. **StopRotor resume semantics.** When a stopped rotor resumes, should it (a) continue
    with its next matching, so its phase shifts relative to the other switches, or (b) skip
    ahead to rejoin its original timeline? Option (a) can make two Opera switches
    reconfigure at once, breaking the one-switch-per-slice guarantee. This doesn't block
    Phases 1–4.
+   **→ Decided: (a), carry on from where it stopped.** The resulting phase shift is part
+   of what StopRotor studies. Phase 5 routing must handle more than one switch
+   reconfiguring at once (§3).
 2. **Hosts inside `Rack`, not as separate components.** This follows the proposal and
    keeps event counts low. The cost is that host-level effects, such as NIC contention,
    are modeled inside the rack, not as separate components. That's fine for both papers'
    metrics (rack-level throughput and per-flow FCT). Agree?
+   **→ Agreed: hosts stay inside `Rack`.**
 3. **Fluid mode delivers a whole slot's bytes in one event.** This matches the reference
    and is fast, but in-slot dynamics aren't visible in the visualizer. The RotorNet
    visualizer will step per slot. Is per-slot granularity enough for the RotorNet
    visualizer?
+   **→ Yes: the RotorNet visualizer steps one timeslot at a time.**

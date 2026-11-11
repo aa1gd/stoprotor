@@ -41,3 +41,12 @@ One DataEvent carries a whole slot's bytes. Offer/accept follow the reference's 
 a rack waits for offers from all connected peers before allocating, so that per-cycle results
 can match the authors' model within 1% (PLAN 1.4). Within-slot timing is only modeled in
 packet mode.
+
+## D9 (2026-11-10) — Design review answers (Godwin), `docs/design/rotorsim.md` §12
+1. **A resumed StopRotor rotor carries on from where it stopped.** It finishes its dwell,
+   then takes its next matching, so its timeline shifts by the stop duration. This lets
+   several Opera switches reconfigure in the same slice, so Phase 5 routing must be computed
+   from the live rotor map rather than from static per-slice tables.
+2. **Hosts are modeled inside `Rack`**, as the proposal says; simpler is preferred.
+3. **The RotorNet visualizer steps one timeslot at a time.** Fluid mode's
+   one-event-per-slot granularity is sufficient.
