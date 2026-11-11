@@ -8,4 +8,8 @@ echo "### smoke: container + SST custom element"
 bash tests/smoke/run.sh
 
 echo
+echo "### opera-sim: 3 tiny flows on Opera, 3:1 Clos, u=7 expander (~90 s, ~2 GB for Opera)"
+bash tests/opera_sim/run.sh
+
+echo
 echo "ALL TESTS PASSED"

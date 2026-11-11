@@ -68,6 +68,42 @@ RUN set -eux; \
       cd /; rm -rf /tmp/elem /tmp/elem.tgz; \
     fi
 
+# ---- Extra tools (kept after the SST build so adding packages doesn't recompile SST) -------
+# `time` provides /usr/bin/time -v for peak-memory measurements (CLAUDE.md resource rules).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends time \
+ && rm -rf /var/lib/apt/lists/*
+
+# ---- Reference simulator: opera-sim (htsim) -------------------------------------------------
+# Authors' simulator from the Opera paper (NSDI '20), BSD-3. Sparse, blobless checkout of only
+# the source, topology files and flow-size CDFs (the repo's ~900 MB of 2020 results are skipped).
+# Builds with Ubuntu's g++ 13 instead of the g++-7 its Makefiles name; no source changes needed.
+# Binaries: /opt/opera-sim/src/{opera,clos,expander}/datacenter/htsim_*
+ARG OPERA_SIM_COMMIT=c09861386c21b5f53cfa80e5dacbbe02483d4918
+ENV OPERA_SIM=/opt/opera-sim
+RUN set -eux; \
+    git clone --quiet --filter=blob:none --no-checkout \
+      https://github.com/TritonNetworking/opera-sim "${OPERA_SIM}"; \
+    cd "${OPERA_SIM}"; \
+    git sparse-checkout set --no-cone '/src/' '/topologies/*.txt' '/Figure1_traffic/*.csv' \
+      '/License.txt' '/README.md'; \
+    git checkout --quiet "${OPERA_SIM_COMMIT}"; \
+    # Patch: the flow-file loaders loop on `while(!input.eof())` and index vtemp[0..3] even for
+    # a blank line, so any flow file ending in a newline segfaults (UB). Skip short lines.
+    # No effect on valid input. See docs/deviations.md.
+    for f in src/*/datacenter/main*.cpp; do \
+      sed -i 's|^\([[:space:]]*\)vtemp.push_back(temp);$|&\n\1if (vtemp.size() < 4) continue; // stoprotor patch: skip blank lines|' "$f"; \
+    done; \
+    test "$(grep -l 'stoprotor patch' src/*/datacenter/main*.cpp | wc -l)" -eq 9; \
+    jobs="$(BUILD_JOBS=${BUILD_JOBS} build-jobs)"; \
+    for net in opera clos expander; do \
+      cd "${OPERA_SIM}/src/${net}"; \
+      make -s clean; make -j"${jobs}" CC=g++ lib; \
+      cd datacenter; make -s clean; make -j"${jobs}" CC=g++; \
+    done; \
+    rm -rf "${OPERA_SIM}/.git"; \
+    ls "${OPERA_SIM}"/src/*/datacenter/htsim_*
+
 # ---- Non-root user ------------------------------------------------------------------------
 # Ubuntu 24.04 ships a default `ubuntu` user at UID 1000; replace it with `dev`.
 # Rootless podman runs with --userns=keep-id so the host UID maps to `dev` and files written
