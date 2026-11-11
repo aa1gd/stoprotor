@@ -428,7 +428,7 @@ docs/papers/                 # the PDFs
 
 ## Phase 4 — Opera interactive visualizer
 
-### ☐ 4.1 Extend the visualizer for Opera
+### ☑ 4.1 Extend the visualizer for Opera
 - **Time:** time advances by **slice** (fine-grained enough to show packets in flight),
   and the slice/cycle position is shown.
 - **Rotors:** the reconfiguring switch in each slice is highlighted, with the expander
@@ -452,7 +452,7 @@ docs/papers/                 # the PDFs
   and an FCT chart with the 15 MB cutoff and the classifier decision (size or tag). Scenario
   Opera D. Added at Godwin's request: a network key, per-slice connectivity (Opera C), a
   RotorNet connections-only view (scenarios 7 and 8), and a "show traffic" toggle.
-  **Awaiting Godwin's sign-off on PR #21.**
+  **Signed off by Godwin 2026-11-11.**
 
 ### ☐ 4.2 Opera teaching scenarios
 1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect

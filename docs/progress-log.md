@@ -691,5 +691,5 @@ Format:
     series equals the snapshot totals, and the FCT chart reveals each flow exactly at completion.
   - Headless-Chrome screenshots of Opera D (slices 2, 7, 48), Opera A, and RotorNet scenario 3
     (unchanged).
-- Left: Godwin's sign-off. Then PLAN 4.2 (teaching scenarios; Opera D covers part of its
-  scenario 2).
+- Signed off by Godwin (2026-11-11): "opera d is good. the new features are good." 4.1 ticked.
+  Next: PLAN 4.2 (teaching scenarios; Opera D covers part of its scenario 2).
