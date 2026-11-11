@@ -83,7 +83,8 @@ def run_reference(d: Path, cases: dict, ref_root: str, timeout: float) -> dict:
     subprocess.run(["octave-cli", "--norc", "--quiet", "--eval",
                     f"setenv('ROTORNET_REF', '{ref_root}'); "
                     f"addpath('{REPO / 'tools' / 'rotornet_ref'}'); run_rotorlb16_batch('{d}', {CYCLES});"],
-                   check=True, capture_output=True, timeout=timeout)
+                   check=True, capture_output=True, timeout=timeout,
+                   cwd=d)  # Octave dumps `octave-workspace` into cwd when killed (hang test)
     return {name: np.loadtxt(d / f"ref_{name}.csv", delimiter=",")[:, 2] for name in cases}
 
 

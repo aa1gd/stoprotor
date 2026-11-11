@@ -26,3 +26,6 @@ Thumbs.db
 # Downloaded reference data (re-fetched by scripts)
 .cache/
 logout.dat
+
+# Octave crash dumps
+octave-workspace
