@@ -22,3 +22,16 @@ it and add your name and the date.
   flow, and the root cause inside opera-sim is not pinned down (`docs/results/opera.md`).
 - **Flow matching** (`experiments/opera/xval/run.py`, `match()`): start times round-trip through
   opera-sim's 6-decimal millisecond output.
+
+## ☐ PR (P3.6) — Opera replication experiments (Figs 7, 8, 9), run overnight 2026-11-11
+- **Arrival windows (deviation #14):** Fig 7 simulates 0.1–2 s of the authors' 10 s flow files.
+  Low-latency comparisons are unaffected (in-window per-flow ratio 0.98–1.00). Bulk at 25–40%
+  is window-biased, and 1 GB flows are censored at loads ≥ 10%. Is a longer high-load run
+  worth about 3 h per load?
+- **Published bulk ≠ pinned opera-sim:** for Datamining bulk flows, ours = opera-sim built from
+  commit `c098613` (ratio 1.0000), but the authors' published files are 14–54 ms slower per flow.
+  We report against both; check that you agree the published run must have used a different
+  build (`docs/results/opera.md`, "Published-output check").
+- **Fig 9 gap = 5-path vs 1-path topology:** confirmed with opera-sim itself (1.2–1.3×). Fine
+  to present as "trend reproduced"?
+- **D15:** baselines come from published outputs, not re-runs.
