@@ -723,3 +723,16 @@ Format:
   ending in StopRotor planning questions.
 - Signed off by Godwin (2026-11-11): "i sign off on e-h." 4.2 ticked; Phase 4 is done.
   Next: Phase 5 (expand the StopRotor outline and confirm it with both partners).
+
+## 2026-11-11 — Visualizer: thinner transfer lines, larger arrowheads (PR open for sign-off)
+- Author/session: Godwin (Claude Code).
+- Godwin: "the visualizer lines are too thick compared to the head of the arrow so i can barely
+  see what direction the flows are in."
+- Done (`viz/app.js`):
+  - Transfer lines are now 1.25–4 px wide (was 1.5–9 px), still proportional to bytes, and
+    control packets are 1 px.
+  - The path-tool line is 2.5 px (was 4).
+  - Every arrowhead is a fixed 11 px. The line now stops where the head begins, so the head's
+    tip is never covered by the line.
+- Evidence: node 104 pass; headless-Chrome screenshots of RotorNet 3 and Opera D.
+- Signed off by Godwin (2026-11-11): "looks good, merge it."
