@@ -7,6 +7,10 @@ with no build step and no internet access needed.
 
 ![Overview: scenario 3, RotorLB on a permutation, slot 1](img/viz-overview.png)
 
+> **Learning the networks rather than the tool?** Read
+> [`learn-rotornet-opera.md`](learn-rotornet-opera.md) first: it walks through the scenarios
+> (RotorNet 1–8, Opera A–H) in an order that explains how RotorNet and Opera work.
+
 ## Start it
 
 | | Command | Then open |

@@ -42,7 +42,7 @@ def run():
     from pathlib import Path
     routes = op.write_routes(lay, Path(tempfile.mkdtemp()))
     plain = run_packet(op.to_schedule(lay, SLICE_NS, R_NS), routes, flows, SLICE_NS, lay.n_slices,
-                       f"{STEPS * SLICE_NS}ns", rlb=True, lowlat_cutoff=CUTOFF)
+                       f"{STEPS * SLICE_NS + 1_000}ns", rlb=True, lowlat_cutoff=CUTOFF)   # same stop as traced
     return lay, tr, res, plain
 
 
@@ -162,12 +162,11 @@ def test_delivered_and_queue_snapshots(run):
                  if x["kind"] == "lowlat" and x["to"] == next(f for f in tr["flows"] if f["id"] == x["flow"])["dst"])
     bulk = sum(x["bytes"] for st in steps for x in st["transfers"] if x["kind"] in ("direct", "second_hop"))
     assert total == pytest.approx(lowlat + bulk)
-    n = tr["meta"]["n_racks"]
-
     def empty(snap):
         return all(not np.any(q["up"]) and not any(q["nic"]) and not any(q["down"]) and not any(q["ll"])
                    and not any(q["rl"]) and not any(q["rn"]) for q in snap)
-    assert len(steps[0]["pkt_queues"]["start"]) == n and empty(steps[0]["pkt_queues"]["start"])
+    assert steps[0]["pkt_queues"]["start"] == [], "nothing queued at t = 0 (empty racks are left out)"
+    assert all(not empty([q]) for st in steps for q in st["pkt_queues"]["start"]), "only non-empty racks are kept"
     assert empty(steps[-1]["pkt_queues"]["end"])
     assert any(not empty(st["pkt_queues"]["start"]) for st in steps)
     for a, b in zip(steps, steps[1:]):

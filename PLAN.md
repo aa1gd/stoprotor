@@ -21,7 +21,7 @@
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
-| 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
+| 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
 
@@ -454,13 +454,19 @@ docs/papers/                 # the PDFs
   RotorNet connections-only view (scenarios 7 and 8), and a "show traffic" toggle.
   **Signed off by Godwin 2026-11-11.**
 
-### ☐ 4.2 Opera teaching scenarios
+### ☑ 4.2 Opera teaching scenarios
 1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect
    path and the blue direct path from rack 1 to rack 8;
 2. a mix of a small flow and a large flow from the same source (indirect versus wait);
 3. a slice in which a packet's path avoids the reconfiguring switch;
 4. a short 108-rack trace.
 - **Accept when:** a human signs off.
+- **Progress (2026-11-11):** scenarios Opera E (Fig 5, schedule; deviation #17), F (100 KB and
+  20 MB from one host: expander now vs circuits only), G (packets go 4 hops around the
+  reconfiguring switch that holds their direct circuit), and H (16 slices of packets on the
+  authors' 108 racks). Every claim in their guides is computed and asserted. Also the learning
+  guide `docs/learn-rotornet-opera.md`.
+  **Signed off by Godwin 2026-11-11.**
 
 ---
 

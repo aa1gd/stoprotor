@@ -229,7 +229,7 @@
       }
     },
     "pkt_snapshots": {
-      "description": "Per rack: up[uplink] and nic / down (summed over hosts) = bytes queued in the [HIGH, LOW, BULK] classes; ll[dst rack] = NDP bytes not yet sent; rl / rn[dst rack] = RotorLB packets waiting, local and stored two-hop.",
+      "description": "Per rack: up[uplink] and nic / down (summed over hosts) = bytes queued in the [HIGH, LOW, BULK] classes; ll[dst rack] = NDP bytes not yet sent; rl / rn[dst rack] = RotorLB packets waiting, local and stored two-hop. Racks with nothing queued are omitted.",
       "type": "array",
       "items": {
         "type": "object",

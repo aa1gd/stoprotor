@@ -164,6 +164,7 @@ Each step is one slice, with the schedule fields of an Opera schedule trace plus
   uplink (`up`), and summed over host NICs (`nic`) and downlinks (`down`). `ll[dst rack]` holds
   the NDP bytes the rack's hosts have not sent yet. `rl` and `rn[dst rack]` hold RotorLB packets
   waiting, local and stored two-hop.
+  Racks with nothing queued anywhere are left out; the viewer reads them as empty.
 - `delivered[rack]`: payload that reached its final rack.
 
 The top-level `flows[]` lists every flow with its `class` (`lowlat` or `bulk`), `by`

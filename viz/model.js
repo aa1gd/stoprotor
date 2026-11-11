@@ -89,8 +89,11 @@ export const kindsFor = (trace) => (isPacket(trace) ? PKT_KINDS : KINDS);
  *  NDP bytes not yet sent (`ll`) and RotorLB bytes waiting, local (`rl`) and stored two-hop
  *  (`rn`); plus the ToR port classes (`ports`: [{name, high, low, bulk}] in bytes). */
 export function pktRack(view, rack, which) {
-  const snap = view.pktQueues && view.pktQueues[which].find((q) => q.rack === rack);
-  if (!snap) return null;
+  if (!view.pktQueues) return null;
+  const n = view.delivered.length, u = view.switches.length, z = () => new Array(n).fill(0);
+  // racks with nothing queued are left out of the trace: read them as empty
+  const snap = view.pktQueues[which].find((q) => q.rack === rack) ||
+               { up: Array.from({ length: u }, () => [0, 0, 0]), nic: [0, 0, 0], down: [0, 0, 0], ll: z(), rl: z(), rn: z() };
   const rows = snap.ll.map((_, dst) => ({ dst, ll: snap.ll[dst], rl: snap.rl[dst] * RLB_PKT_BYTES,
                                           rn: snap.rn[dst] * RLB_PKT_BYTES }));
   const ports = snap.up.map((c, s) => ({ name: `uplink S${s}`, high: c[0], low: c[1], bulk: c[2] }));
@@ -221,13 +224,20 @@ export function connectivity(view, n) {
   return { lowlat: islandsOf(sliceNeighbours(view, n)), all: islandsOf(sliceNeighbours(view, n, true)) };
 }
 
-/** Unordered rack pairs that no switch connects directly in any step of the first cycle
- *  (`meta.n_m` steps): they never get a direct circuit, so bulk traffic between them must relay. */
+/** Unordered rack pairs that no switch ever connects directly: they never get a direct circuit,
+ *  so bulk traffic between them must relay. Read from the trace's full schedule (every matching
+ *  of every switch), so a trace shorter than a cycle still answers for the whole cycle; traces
+ *  without a schedule fall back to their first cycle of steps. */
 export function neverDirect(trace) {
-  const n = trace.meta.n_racks, period = Math.min(trace.meta.n_m || trace.steps.length, trace.steps.length);
-  const seen = new Set();
-  for (const st of trace.steps.slice(0, period))
-    for (const sw of st.switches) for (const [a, b] of sw.pairs) if (a !== b) seen.add(a < b ? a * n + b : b * n + a);
+  const n = trace.meta.n_racks, seen = new Set();
+  const add = (a, b) => { if (a >= 0 && b >= 0 && a !== b) seen.add(a < b ? a * n + b : b * n + a); };
+  const sws = trace.schedule && trace.schedule.switches;
+  if (sws && sws.length && sws.every((sw) => Array.isArray(sw.matchings)))
+    for (const sw of sws) for (const m of sw.matchings) m.forEach((b, a) => add(a, b));
+  else {
+    const period = Math.min(trace.meta.n_m || trace.steps.length, trace.steps.length);
+    for (const st of trace.steps.slice(0, period)) for (const sw of st.switches) for (const [a, b] of sw.pairs) add(a, b);
+  }
   return n * (n - 1) / 2 - seen.size;
 }
 
@@ -237,13 +247,30 @@ export function neverDirect(trace) {
 export function nextDirect(trace, k, a, b) {
   const period = trace.meta.n_m || trace.steps.length;
   for (let j = k; j < k + period; j++) {
-    const st = trace.steps[j < trace.steps.length ? j : j % period];
-    if (!st) continue;
-    for (const sw of st.switches)
+    for (const sw of switchesAt(trace, j))
       if (sw.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))
         return { step: j, switch: sw.id, ahead: j - k };
   }
   return null;
+}
+
+/** Switches (id, pairs) in step j: from the trace when it has step j, otherwise from the schedule
+ *  (switch s holds matching floor((t - offset) / dwell) mod M at the step's midpoint t), so traces
+ *  shorter than a cycle still know every later circuit. */
+export function switchesAt(trace, j) {
+  if (j < trace.steps.length) return trace.steps[j].switches;
+  const sws = trace.schedule && trace.schedule.switches;
+  if (!sws || !sws.length || !sws.every((sw) => Array.isArray(sw.matchings) && sw.dwell_ns)) {
+    const period = trace.meta.n_m || trace.steps.length;
+    const st = trace.steps[j % period];
+    return st ? st.switches : [];
+  }
+  const t = (j + 0.5) * trace.meta.slot_ns;
+  return sws.map((sw, id) => {
+    const M = sw.matchings.length;
+    const m = ((Math.floor((t - (sw.offset_ns || 0)) / sw.dwell_ns) % M) + M) % M;
+    return { id, pairs: sw.matchings[m].map((y, x) => [x, y]).filter(([x, y]) => y > x) };
+  });
 }
 
 /** RotorNet two-hop delivery (RotorLB / Valiant load balancing, RotorNet Sec 5): send to a rack

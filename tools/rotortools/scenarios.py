@@ -173,6 +173,183 @@ def _opera_packet_scenario(add) -> None:
         sub="opera")
 
 
+FIG5_SEED = 455   # opera_layout(8, 4, seed) whose slices 4 and 8 match Opera Fig 5 (see below)
+
+
+def _fig5_layout():
+    """An 8-rack, u = 4 layout from our generator on which the facts the Opera paper states about
+    its Fig 5 hold (racks 0-7 = the paper's ToRs 1-8, S0-S3 = its switches 1-4, matchings m1/m2 =
+    A/B). The figure's exact matchings cannot be read from the drawing (switch ports reach the
+    ToRs through a shuffled cabling mesh), so seed 455 was found by search: in slice 4, S0
+    reconfigures and S1-S3 hold matching A, there is no direct 1-8 circuit, and the low-latency
+    route is 1 -(switch 4)-> 6 -(switch 2)-> 8 (Fig 5a); in slice 8, S0 reconfigures, S1-S3 hold
+    matching B, and switch 2 connects 1 and 8 directly (Fig 5b)."""
+    from rotortools import opera as op
+    lay = op.opera_layout(8, 4, seed=FIG5_SEED, n_runs=1)
+    ka, kb = 3, 7
+    r = op.routes_bfs(lay)
+    assert lay.reconfiguring_after(ka) == 0 == lay.reconfiguring_after(kb)
+    assert all(lay.matching_index(s, ka) == 0 and lay.matching_index(s, kb) == 1 for s in (1, 2, 3))
+    assert not any(lay.per_switch[s][lay.matching_index(s, ka)][0] == 7 for s in range(4))
+    assert r[ka][(0, 7)] == [3, 1] and lay.per_switch[3][0][0] == 5 and lay.per_switch[1][1][0] == 7
+    return lay, r
+
+
+def _opera_teaching_scenarios(add) -> None:
+    """PLAN 4.2: the four Opera teaching scenarios (E-H). Claims are computed and asserted."""
+    import pandas as pd
+    from rotortools import opera as op
+    from rotortools.operasim import OPERA_TOPOLOGY
+    from rotortools.trace import make_opera_packet_trace, make_opera_trace
+    from rotortools.workloads import opera_sim_dir
+
+    H = 6
+    lay, routes = _fig5_layout()
+
+    # E (4.2 #1): Opera Fig 5, schedule only ----------------------------------------------------
+    t = make_opera_trace(lay, SLOT_NS, RECONF_NS, cycles=2,
+                         description=f"Opera Fig 5: 8 racks, u = 4 (our generator, seed {FIG5_SEED}), 100 us slices")
+    b_on = {k + 1 for k in range(2 * lay.n_slices) if lay.matching_index(1, k % lay.n_slices) == 1}  # S1 on B
+    lo, hi = 8, 8                                       # the run of slices around 8 in which S1 holds B
+    while lo - 1 in b_on:
+        lo -= 1
+    while hi + 1 in b_on:
+        hi += 1
+    b_slices = [lo, hi]
+    validate(t)
+    add("5-fig5.trace.json", "Opera E · The paper's Fig 5: indirect now, or direct later (schedule only)", t,
+        "Opera Fig 5 (Sec 3.2) on 8 racks and 4 rotor switches with 2 matchings each. Racks 0–7 are the "
+        "paper's ToRs 1–8, S0–S3 its circuit switches 1–4, and m1/m2 its matchings A/B. The figure's exact "
+        "matchings can't be read from the drawing, so this is a layout from our generator chosen so that "
+        "everything the paper states about the figure holds.",
+        ["Slice 4 is Fig 5a: S0 (switch 1) is reconfiguring and S1–S3 hold matching A. Racks 0 and 7 have no "
+         "direct circuit, so low-latency traffic goes now on the red path of the figure: 0 → 5 on S3 (switch 4), "
+         "then 5 → 7 on S1 (switch 2). Two hops: a 100% bandwidth tax.",
+         "Slice 8 is Fig 5b: S1–S3 hold matching B, and S1 (switch 2) connects racks 0 and 7 directly: the blue "
+         f"path. Bulk traffic waits for this circuit and crosses in one hop. (S1 holds matching B in slices "
+         f"{b_slices[0]}–{b_slices[-1]}" + (f", slice {b_slices[-1]} being slice {b_slices[-1] - lay.n_slices} of the next cycle"
+                                               if b_slices[-1] > lay.n_slices else "") +
+         f", so the circuit is up from slice {b_slices[0]}; slice 8 is the one where the whole network matches the "
+         "drawing.)",
+         "Pick other pairs: every pair has a multi-hop path in every slice, and a direct circuit once per cycle."],
+        [{"label": "Slice 4: Fig 5a (indirect)", "step": 3, "rack": 0, "dst": 7,
+          "text": "The path tool shows the figure's red path: 0 –S3→ 5 –S1→ 7 (ToR 1 → 6 → 8)."},
+         {"label": "Slice 8: Fig 5b (direct)", "step": 7, "rack": 0, "dst": 7,
+          "text": "S1 now connects 0 and 7: the figure's blue one-hop path."}],
+        sub="opera")
+
+    # F (4.2 #2): a small and a large flow from the same host: indirect now vs circuits only ----
+    t0 = 3 * SLOT_NS + 1_000                                     # slice 4 = Fig 5a
+    flows = pd.DataFrame({"src": [0, 0], "dst": [7 * H + 1, 7 * H + 1], "size_bytes": [100_000, 20_000_000],
+                          "start_ns": [t0, t0]})
+    n_steps = 16
+    t, _ = make_opera_packet_trace(lay, flows, SLOT_NS, RECONF_NS, n_steps, stop_ns=n_steps * SLOT_NS,
+                                   description="Opera packets on the Fig 5 layout: 100 KB and 20 MB from host 0 to rack 7")
+    validate(t)
+    small = next(f for f in t["flows"] if f["bytes"] == 100_000)
+    big = next(f for f in t["flows"] if f["bytes"] == 20_000_000)
+    assert small["class"] == "lowlat" and big["class"] == "bulk" and big["by"] == "size"
+    hop4 = sorted((x["from"], x["to"], x["switch"]) for x in t["steps"][3]["transfers"]
+                  if x["kind"] == "lowlat" and x.get("flow") == small["id"])
+    assert hop4 == [(0, 5, 3), (5, 7, 1)], hop4
+    fct_us = (small["end_ns"] - small["start_ns"]) / 1e3
+    up07 = [k for k, st in enumerate(t["steps"]) if any({a, b} == {0, 7} for sw in st["switches"] for a, b in sw["pairs"])]
+    direct = [k for k, st in enumerate(t["steps"])
+              if any(x["kind"] == "direct" and x["from"] == 0 and x["to"] == 7 for x in st["transfers"])]
+    assert direct and set(direct) <= set(up07), "bulk goes direct only while a 0-7 circuit is up"
+    bulk0 = [k for k, st in enumerate(t["steps"]) if any(x["kind"] in ("direct", "indirect") and x["from"] == 0
+                                                          for x in st["transfers"])]
+    assert not any(x["kind"] == "lowlat" and x.get("flow") == big["id"] for st in t["steps"] for x in st["transfers"])
+    add("6-small-and-large.trace.json", "Opera F · Small and large flow from one host: indirect now vs circuits only", t,
+        "Packets on the Fig 5 layout. At the start of slice 4, host 0 (rack 0) starts a 100 KB flow and a 20 MB "
+        "flow to the same host in rack 7. The 15 MB classifier makes the first low-latency (NDP) and the second "
+        "bulk (RotorLB).",
+        [f"The 100 KB flow leaves at once on slice 4's expander path, the figure's red path 0 → 5 → 7 (ink arrows), "
+         f"and finishes in {fct_us:.0f} µs.",
+         f"The 20 MB flow never uses a multi-hop path. RotorLB sends it only one hop at a time over circuits that are "
+         f"up: from slice {bulk0[0] + 1} to intermediate racks (aqua), which forward it on their own direct circuits "
+         f"later (orange), and straight to rack 7 (blue) only in slices {', '.join(str(k + 1) for k in direct)}, "
+         "when a switch connects racks 0 and 7.",
+         "The FCT chart: the small flow is done within its first slices; the large one is still running at the end."],
+        [{"label": "Slice 4: small flow goes now", "step": 3, "rack": 0, "dst": 7,
+          "text": "Ink arrows 0 → 5 → 7: the low-latency flow on the expander path."},
+         {"label": f"Slice {direct[0] + 1}: bulk goes direct", "step": direct[0], "rack": 0, "dst": 7,
+          "text": "A switch connects racks 0 and 7: the bulk flow crosses in one hop (blue)."}],
+        sub="opera")
+
+    # G (4.2 #3): packets avoid the reconfiguring switch even when it holds the direct circuit ---
+    kg = 1
+    sg = lay.reconfiguring_after(kg)
+    assert lay.per_switch[sg][lay.matching_index(sg, kg)][0] == 1, "the reconfiguring switch connects 0 and 1"
+    rg = routes[kg][(0, 1)]
+    assert len(rg) >= 3 and sg not in rg
+    flows = pd.DataFrame({"src": [0], "dst": [1 * H + 2], "size_bytes": [60_000], "start_ns": [kg * SLOT_NS + 1_000]})
+    t, _ = make_opera_packet_trace(lay, flows, SLOT_NS, RECONF_NS, 8, stop_ns=8 * SLOT_NS,
+                                   description="Opera packets on the Fig 5 layout: a flow whose direct circuit is on the reconfiguring switch")
+    validate(t)
+    f = t["flows"][0]
+    hops = [x for x in t["steps"][kg]["transfers"] if x["kind"] == "lowlat"]
+    assert hops and all(x["switch"] != sg for x in hops), "no low-latency packet uses the reconfiguring switch"
+    assert sorted({x["switch"] for x in hops}) == sorted(set(rg))
+    assert f["end_ns"] < (kg + 1) * SLOT_NS
+    add("7-avoid-reconfiguring.trace.json", "Opera G · Packets avoid the reconfiguring switch", t,
+        f"Packets on the Fig 5 layout. In slice {kg + 1}, S{sg} directly connects racks 0 and 1, but S{sg} goes down "
+        f"for reconfiguration in the last 10 µs of the slice. A 60 KB low-latency flow from rack 0 to rack 1 starts "
+        "at the beginning of that slice.",
+        [f"Opera's low-latency routing avoids the reconfiguring switch for the whole slice (Sec 4.1), so no packet "
+         f"is ever on a circuit when it goes down. The packets take this slice's {len(rg)}-hop path "
+         f"(switches {' → '.join('S' + str(x) for x in rg)}) instead of the dashed direct circuit next to them.",
+         f"The cost is bandwidth: each byte crosses {len(rg)} circuits instead of 1. The flow still finishes inside "
+         f"the slice, in {(f['end_ns'] - f['start_ns']) / 1e3:.0f} µs.",
+         "Uncheck 'show traffic' to compare with the path tool's route for 0 → 1 in this slice."],
+        [{"label": f"Slice {kg + 1}: around S{sg}", "step": kg, "rack": 0, "dst": 1,
+          "text": f"Dashed S{sg} has the 0–1 circuit; the ink arrows go {len(rg)} hops around it."}],
+        sub="opera")
+
+    # H (4.2 #4): a short 108-rack packet trace ---------------------------------------------------
+    lay108, _ = op.load_opera_sim(opera_sim_dir() / OPERA_TOPOLOGY)
+    sl, r = int(round(lay108.timing_ns["slice_ns"])), int(round(lay108.timing_ns["r_ns"]))
+    rng = np.random.default_rng(7)
+    src = rng.choice(108 * H, 12, replace=False)
+    dst = [(x + H * int(rng.integers(1, 108))) % (108 * H) for x in src]
+    flows = pd.DataFrame({"src": src, "dst": dst, "size_bytes": 100_000, "start_ns": np.sort(rng.integers(0, 4 * sl, 12))})
+    flows = pd.concat([flows, pd.DataFrame({"src": [0], "dst": [107 * H + 1], "size_bytes": [20_000_000], "start_ns": [0]})],
+                      ignore_index=True)
+    n_steps = 16
+    t, _ = make_opera_packet_trace(lay108, flows, sl, r, n_steps, stop_ns=n_steps * sl,
+                                   description="Opera packets on the authors' 108-rack topology: 12 x 100 KB + 20 MB, seed 7")
+    validate(t)
+    ll = [f for f in t["flows"] if f["class"] == "lowlat"]
+    assert all(f["end_ns"] is not None and f["end_ns"] < n_steps * sl for f in ll), "all low-latency flows finish"
+    hops = [f["hops"] for f in ll]
+    assert max(hops) <= 5
+    big = next(f for f in t["flows"] if f["class"] == "bulk")
+    assert not any(x["kind"] == "direct" and x["from"] == 0 and x["to"] == 107 for st in t["steps"] for x in st["transfers"])
+    vias = sorted({x["to"] for st in t["steps"] for x in st["transfers"] if x["kind"] == "indirect" and x["from"] == 0})
+    assert vias
+    fcts = sorted((f["end_ns"] - f["start_ns"]) / 1e3 for f in ll)
+    ahead, _ = _next_direct(lay108, 0, 0, 107)
+    assert ahead >= n_steps
+    kb0 = next(k for k, st in enumerate(t["steps"]) if any(x["kind"] == "indirect" and x["from"] == 0 for x in st["transfers"]))
+    add("8-authors-108racks-packets.trace.json", "Opera H · A short packet trace on the authors' 108 racks", t,
+        f"Packets on the authors' topology file (108 racks, 648 hosts, u = 6, {sl / 1000:g} µs slices) for "
+        f"{n_steps} slices: twelve 100 KB low-latency flows between random hosts (seed 7) and a 20 MB bulk flow "
+        "from rack 0 to rack 107.",
+        [f"Every low-latency flow finishes within the window, in {fcts[0]:.0f}–{fcts[-1]:.0f} µs, over paths of "
+         f"{min(hops)}–{max(hops)} hops (Opera: at most 5).",
+         f"Rack 0's direct circuit to rack 107 is {ahead} slices away (Opera B), so in these {n_steps} slices the 20 MB flow "
+         f"moves only two-hop: rack 0 sends to {len(vias)} intermediate racks, which hold it for their own circuits "
+         "to 107.",
+         "To keep the file small, racks with nothing queued are left out of the trace; the rack panel shows them "
+         "as empty."],
+        [{"label": f"Slice {kb0 + 1}: bulk starts", "step": kb0, "rack": 0, "dst": 107,
+          "text": f"Rack 0 starts sending the bulk flow to intermediate racks (aqua); low-latency flows cross the "
+                  "expander (ink)."},
+         {"label": f"Slice {n_steps}: FCTs", "step": n_steps - 1, "rack": 0, "dst": 107,
+          "text": "All twelve low-latency flows are done; the bulk flow is still running."}],
+        sub="opera")
+
+
 def _rotornet_connection_scenarios(add, lay8) -> None:
     """Schedule-only RotorNet traces (the connections view, no traffic): every claim is computed
     from the layout."""
@@ -484,6 +661,7 @@ def build(out: Path = OUT) -> list[dict]:
     _rotornet_connection_scenarios(add, lay8)
     _opera_scenarios(add)
     _opera_packet_scenario(add)
+    _opera_teaching_scenarios(add)
     (out / "index.json").write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n")
     return entries
 
