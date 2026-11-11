@@ -39,14 +39,20 @@ def opera_net(raw: Path):
     return sch, routes, slice_ns, lay.n_slices
 
 
-def run_load(load: int, cfg: dict, p: dict, raw: Path) -> dict:
-    """Simulate the first cfg['window_s'] of arrivals of the authors' flow file for `load`, then
-    cfg['drain_s'] more. Writes raw/fct_<load>.csv; returns a row for runs.csv."""
-    sch, routes, slice_ns, n_slices = opera_net(raw)
+def window_flows(p: dict, load: int, cfg: dict) -> pd.DataFrame:
+    """The authors' flow file for `load`, cut to arrivals in the first cfg['window_s']."""
     flows = read_htsim(operasim.published(p["opera_flows"].format(load=load))[0])
     flows = flows[flows.start_ns < cfg["window_s"] * 1e9]
     if p.get("rlbflow"):
         flows = flows.assign(bulk=(flows.size_bytes >= p["cutoff_bytes"]) | (flows.size_bytes == p["rlbflow"]))
+    return flows
+
+
+def run_load(load: int, cfg: dict, p: dict, raw: Path) -> dict:
+    """Simulate the first cfg['window_s'] of arrivals of the authors' flow file for `load`, then
+    cfg['drain_s'] more. Writes raw/fct_<load>.csv; returns a row for runs.csv."""
+    sch, routes, slice_ns, n_slices = opera_net(raw)
+    flows = window_flows(p, load, cfg)
     stop_ms = (cfg["window_s"] + cfg["drain_s"]) * 1e3
     print(f"load {load}%: {len(flows)} flows in the first {cfg['window_s']} s "
           f"({flows.size_bytes.sum() / 1e9:.1f} GB), simulating {stop_ms:.0f} ms", flush=True)
@@ -78,7 +84,13 @@ def collect(p: dict, loads: dict, sizes: list[int], raw: Path) -> pd.DataFrame:
         if f.exists():
             ours = window_of(pd.read_csv(f), cfg["window_s"])
             pub, _ = operasim.read_output(operasim.published(p["opera_published"].format(load=load))[0])
-            rows.append(per_size(ours, sizes).assign(network="Opera, rotorsim (ours)", load=load))
+            # Censoring: a size with any flow still running at the end of our drain has no valid
+            # statistic (the unfinished flows are the slowest ones), so it is left out.
+            started = window_flows(p, load, cfg).groupby("size_bytes").size()
+            s = per_size(ours, sizes)
+            s["censored"] = s["size"].map(started).fillna(0).astype(int) - s.n
+            s.loc[s.censored > 0, ["mean_ms", "p_ms"]] = np.nan
+            rows.append(s.assign(network="Opera, rotorsim (ours)", load=load))
             rows.append(per_size(window_of(pub, cfg["window_s"]), sizes).assign(
                 network="Opera, opera-sim (authors)", load=load))
     for bname, b in p["baselines"].items():
@@ -88,6 +100,41 @@ def collect(p: dict, loads: dict, sizes: list[int], raw: Path) -> pd.DataFrame:
     ps = pd.concat(rows)
     ps["stat_ms"] = np.where(ps.load == 1, ps.mean_ms, ps.p_ms)
     return ps
+
+
+def match_flows(a: pd.DataFrame, b: pd.DataFrame, sa: str, sb: str) -> pd.DataFrame:
+    """One-to-one by (src, dst, bytes) and start time to the microsecond (opera-sim prints ms with
+    6 decimals); ambiguous keys are dropped."""
+    a = a.assign(k=(a.start_ms * 1e3).round().astype(np.int64))
+    b = b.assign(k=(b.start_ms * 1e3).round().astype(np.int64))
+    m = a.merge(b, on=["src", "dst", "bytes", "k"], suffixes=(sa, sb))
+    return m.drop_duplicates(["src", "dst", "bytes", "k"], keep=False)
+
+
+BANDS = [(0, 1e4, "< 10 KB"), (1e4, 1e6, "10 KB - 1 MB"), (1e6, None, "1 MB - cutoff"), (None, None, "bulk")]
+
+
+def matched_in_window(p: dict, loads: dict, raw: Path) -> pd.DataFrame:
+    """Per-flow ours / authors FCT ratio for flows that finished inside the arrival window in the
+    authors' run: during their whole life both simulators saw exactly the same arrivals, so the
+    window cut does not bias this comparison (it does bias long flows in the per-size statistics)."""
+    rows = []
+    cut = p["cutoff_bytes"]
+    for load, cfg in loads.items():
+        f = raw / f"fct_{load}.csv"
+        if not f.exists():
+            continue
+        pub, _ = operasim.read_output(operasim.published(p["opera_published"].format(load=load))[0])
+        m = match_flows(pd.read_csv(f), pub, "_ours", "_pub")
+        m = m[m.start_ms_pub + m.fct_ms_pub < cfg["window_s"] * 1e3]
+        r = m.fct_ms_ours / m.fct_ms_pub
+        for lo, hi, name in BANDS:
+            sel = (m.bytes >= cut) if name == "bulk" else ((m.bytes >= lo) & (m.bytes < (hi or cut)))
+            x = r[sel]
+            rows.append({"load": load, "band": name, "n": len(x), "median_ratio": x.median() if len(x) else np.nan,
+                         "p10_ratio": x.quantile(0.1) if len(x) else np.nan,
+                         "p90_ratio": x.quantile(0.9) if len(x) else np.nan})
+    return pd.DataFrame(rows)
 
 
 def compare(ps: pd.DataFrame) -> pd.DataFrame:
@@ -159,7 +206,10 @@ def main_for(script_file: str, workload_csv: str, title: str, fig_name: str) -> 
     plot(ps, sizes, out, title, p.get("cutoff_bytes") if p.get("cutoff_bytes", 0) < 1e9 else None, fig_name)
     cmp = compare(ps)
     cmp.to_csv(out / "compare_opera.csv", float_format="%.4g")
+    mw = matched_in_window(p, loads, raw)
+    mw.to_csv(out / "matched_in_window.csv", index=False, float_format="%.4g")
     if len(runs):
         print(runs.round(2).to_string(index=False))
     with pd.option_context("display.width", 200):
         print(cmp.round(3).to_string())
+        print(mw.round(3).to_string(index=False))

@@ -20,16 +20,8 @@ import pandas as pd
 from rotortools import experiment as ex
 from rotortools import operasim
 from rotortools.fctstats import per_size
-from rotortools.operaexp import run_load, window_of
+from rotortools.operaexp import match_flows as match, run_load, window_of
 from rotortools.workloads import opera_sim_dir, read_htsim
-
-
-def match(a: pd.DataFrame, b: pd.DataFrame, sa: str, sb: str) -> pd.DataFrame:
-    """One-to-one by (src, dst, bytes) and start time (opera-sim prints ms with 6 decimals)."""
-    a = a.assign(k=(a.start_ms * 1e3).round().astype(np.int64))
-    b = b.assign(k=(b.start_ms * 1e3).round().astype(np.int64))
-    m = a.merge(b, on=["src", "dst", "bytes", "k"], suffixes=(sa, sb))
-    return m.drop_duplicates(["src", "dst", "bytes", "k"], keep=False)
 
 
 def run_case(name: str, c: dict, p: dict, raw) -> pd.DataFrame:
