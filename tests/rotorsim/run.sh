@@ -4,6 +4,12 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
 make -s -C sst/rotorsim
+
+echo "rotorlb core unit tests (incl. RotorNet Fig 5 worked example):"
+unit="$(mktemp -d)"
+g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/rotorlbCore.cc \
+    tests/rotorsim/unit/test_rotorlb_core.cc -o "$unit/test_rotorlb_core"
+"$unit/test_rotorlb_core" | sed 's/^/  /'
 run() { sst --add-lib-path=sst/rotorsim/build configs/test/rotor_smoke.py --model-options="$*" 2>&1; }
 
 python3 - "$(run configs/test/two_rack.sched 350us 1)" "$(run configs/test/four_rack.sched 600us 0)" \
