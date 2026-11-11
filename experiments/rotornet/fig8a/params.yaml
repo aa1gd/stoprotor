@@ -1,0 +1,11 @@
+# RotorNet Fig 8a: RotorLB throughput vs traffic density, N_R = 16, N_m = 4.
+# Methodology from the authors' Figure8a_throughput16racks/{PlotFig8a.m, Main_RotorLB_16.m}.
+layout: crossover16          # the authors' exact 16-rack matchings (4 switches x 4 slots)
+slot_ns: 100000              # timing does not affect fluid throughput ratios
+reconfig_ns: 10000
+cycles: 4                    # Main_RotorLB_16.m: Ncycles = 4
+measure_cycle: 4             # PlotFig8a.m plots BWr(:,:,4)
+n_flows_step: 10             # Nflows0 = 1:10:240 plus 240  (density = n_flows / 240)
+realizations: 93             # Nreal = 93
+seed: 8
+workers: 4                   # parallel SST processes (~50 MB each at 16 racks)

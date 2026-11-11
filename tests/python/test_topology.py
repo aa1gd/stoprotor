@@ -108,3 +108,31 @@ def test_cli(tmp_path, capsys):
     tp.main(["--crossover16", "--slot-ns", "200000", "--reconfig-ns", "20000", "-o", str(out)])
     assert "fill=0.9375" in capsys.readouterr().out
     assert read_schedule(out).n_racks == 16
+
+
+def test_crossover256_matches_dense_matrix_construction():
+    """The 256-rack layout (built by composing permutations) equals the authors' formula evaluated
+    with dense matrices exactly as their Matlab does: m{a} = mc{a} + sum_b (prod_c mc{c}) mc{a}."""
+    n, nmatch, combos = 256, *tp._CROSSOVER[256]
+
+    def mc(a):
+        m = np.zeros((n, n), dtype=np.int64)
+        for b in range(1, n // 2**a + 1):
+            for c in range(2**a):
+                m[(2**a) * b - c - 1, (2**a) * b - ((2**a - 1) - c) - 1] = 1
+        return m
+
+    base = {a: mc(a) for a in range(1, 9)}
+    lay = tp.crossover_layout(256)
+    assert lay.n_switches == 32 and lay.n_m == 8
+    for a in range(1, nmatch + 1):
+        m = base[a].copy()
+        for cb in combos:
+            t = np.eye(n, dtype=np.int64)
+            for c in cb:
+                t = t @ base[c]
+            m += t @ base[a]
+        np.fill_diagonal(m, 0)
+        np.testing.assert_array_equal(tp.slot_adjacency(lay, a - 1), m, err_msg=f"slot {a}")
+    cover = tp.pair_coverage(lay)
+    assert (cover[~np.eye(n, dtype=bool)] == 1).all()

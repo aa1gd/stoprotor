@@ -48,6 +48,10 @@ class FluidResult:
     _n_m: int = 1
     workdir: Path | None = None      # inputs + outputs (out/rack*.csv, out/*.jsonl if traced)
     bulk: str = "direct"
+    # RotorLB only:
+    buffer: pd.DataFrame | None = None    # rack, slot, bytes (two-hop buffer at slot end; Fig 11)
+    delivery: pd.DataFrame | None = None  # bin_lo_slots, subflows, bytes (Fig 9), all racks
+    delivery_max_slots: float | None = None
 
     @property
     def circuit_bytes(self) -> float:
@@ -132,10 +136,22 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
         delay = (pd.concat([pd.read_csv(f, dtype={"delay_slots": "int64", "bytes": "float64"})
                             for f in delay_files])
                  .groupby("delay_slots")["bytes"].sum())
+    buffer = delivery = delivery_max = None
+    buf_files = sorted(outdir.glob("rotorlb*_buffer.csv"))
+    if buf_files:
+        buffer = pd.concat([pd.read_csv(f, dtype={"slot": "int64", "bytes": "float64"})
+                            .assign(rack=int(f.stem[7:-7])) for f in buf_files], ignore_index=True)
+        parts, delivery_max = [], 0.0
+        for f in sorted(outdir.glob("rotorlb*_delivery.csv")):
+            text = f.read_text().splitlines()
+            delivery_max = max(delivery_max, float(text[-1].split(",")[1]))  # "# max_delivery_slots,x"
+            parts.append(pd.read_csv(f, comment="#",
+                                     dtype={"bin_lo_slots": "float64", "subflows": "int64", "bytes": "float64"}))
+        delivery = pd.concat(parts).groupby("bin_lo_slots", as_index=False)[["subflows", "bytes"]].sum()
     sw0 = sched.switches[0]
     return FluidResult(
         n_racks=sched.n_racks, n_switches=len(sched.switches), cycles=cycles,
         cycle_s=sw0.dwell_ns * len(sw0.matchings) * 1e-9,
         duty=(sw0.dwell_ns - sw0.reconfig_ns) / sw0.dwell_ns, link_rate_bps=link_rate_bps,
         rx=rx, summary=summary, stdout=proc.stdout, delay=delay, _n_m=len(sw0.matchings),
-        workdir=work, bulk=bulk)
+        workdir=work, bulk=bulk, buffer=buffer, delivery=delivery, delivery_max_slots=delivery_max)

@@ -1,0 +1,6 @@
+# Opera Fig 4: CDF of ToR-to-ToR path lengths for the equal-cost 648-host networks.
+opera_sim_topology: /opt/opera-sim/topologies/dynexp_N=108_k=12_1path.txt   # authors' file
+expander_topology: /opt/opera-sim/topologies/expander_N=130_u=7_ecmp.txt     # authors' file
+generated: {racks: 108, switches: 6, seed: 1, n_runs: 3}                     # our generator
+clos: {tors: 108, tors_per_pod: 9}                                            # k = 12, 3:1
+# Opera routing graph per slice: the u - 1 switches not reconfiguring at the slice's end (Sec 4.1)
