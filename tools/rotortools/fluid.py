@@ -91,7 +91,9 @@ def build_library() -> None:
 def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, cycles: int,
               bulk: str = "direct", link_rate_bps: float = 10e9,
               workdir: str | Path | None = None, timeout_s: float = 600,
-              trace: bool = False) -> FluidResult:
+              trace: bool = False,
+              stored: list[tuple[int, int, int, float]] | None = None) -> FluidResult:
+    """`stored`: optional initial two-hop state, (rack, src, dst, bytes) = N[src][dst] at rack."""
     build_library()
     work = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="fluid_"))
     work.mkdir(parents=True, exist_ok=True)
@@ -107,13 +109,19 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
         write_csv(demand, demand_path)
     else:
         demand_path = Path(demand)
+    stored_opt = ""
+    if stored:
+        stored_path = work / "stored.csv"
+        stored_path.write_text("rack,src,dst,bytes\n" + "".join(f"{r},{s},{d},{b!r}\n" for r, s, d, b in stored))
+        stored_opt = f" --stored {stored_path}"
     outdir = work / "out"
     outdir.mkdir(exist_ok=True)
     for old in [*outdir.glob("rack*.csv"), *outdir.glob("rotorlb*.csv"), *outdir.glob("*.jsonl")]:
         old.unlink()
 
     opts = (f"--schedule {sched_path} --demand {demand_path} --cycles {cycles} "
-            f"--outdir {outdir} --bulk {bulk} --link-rate {link_rate_bps:.0f}b/s --trace {int(trace)}")
+            f"--outdir {outdir} --bulk {bulk} --link-rate {link_rate_bps:.0f}b/s --trace {int(trace)}"
+            + stored_opt)
     env = dict(os.environ, PYTHONPATH=f"{REPO / 'tools'}:{os.environ.get('PYTHONPATH', '')}")
     proc = subprocess.run(["sst", f"--add-lib-path={LIB_DIR}", str(CONFIG), f"--model-options={opts}"],
                           capture_output=True, text=True, timeout=timeout_s, env=env)

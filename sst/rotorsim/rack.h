@@ -80,6 +80,7 @@ public:
     std::vector<double>&              localQueue() override { return L_; }
     std::vector<std::vector<double>>& nonLocalQueue() override { return N_; }
     void            enqueueLocal(int dst, double bytes) override;
+    void            enqueueStored(int src, int dst, double bytes) override;
     void            send(int uplink, DataEvent* ev) override;
 
 private:

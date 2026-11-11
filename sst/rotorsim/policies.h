@@ -9,6 +9,7 @@
 #include <sst/core/subcomponent.h>
 
 #include <deque>
+#include <tuple>
 #include <map>
 #include <string>
 #include <utility>
@@ -45,13 +46,16 @@ public:
         "Static demand: row <rack> of an N x N CSV of bytes, injected at t=0",
         rotorsim::TrafficSource)
 
-    SST_ELI_DOCUMENT_PARAMS({ "demand_file", "CSV with N rows of N byte counts (diagonal ignored)", "" })
+    SST_ELI_DOCUMENT_PARAMS(
+        { "demand_file", "CSV with N rows of N byte counts (diagonal ignored)", "" },
+        { "stored_file", "Optional initial two-hop state: CSV lines 'rack,src,dst,bytes' (N[src][dst] at rack)", "" })
 
     DemandMatrixTraffic(SST::ComponentId_t id, SST::Params& params, RackContext* rack);
     void start() override;
 
 private:
     std::vector<double> row_;
+    std::vector<std::tuple<int, int, double>> stored_; // (src, dst, bytes) for this rack
 };
 
 // ------------------------------------------------------------------------------------------
