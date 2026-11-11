@@ -314,3 +314,39 @@ Format:
     `std::deque` per rack) hit the 8 GB container cap. The cap killed the run safely; the
     bookkeeping is now sparse.
 - **Follow-ups:** next is P1.5 (trace output for the visualizer).
+
+## 2026-11-10 — P1.5 Trace output for the visualizer
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.5-trace`
+- **Done:**
+  - Trace format v1: `docs/trace-format.md` (semantics, invariants, CLI) and
+    `docs/trace-format.schema.json` (JSON Schema 2020-12, strict). It already allows the
+    `STOPPED` state, Opera slices, and `lowlat` packets with a `path`.
+  - C++: `trace=1` on `Rack` and `RotorSwitch` writes JSONL:
+    - switch phases and drops;
+    - rack queue snapshots at slot start and end (L, N, H);
+    - every direct, second-hop, and indirect transfer, and every offer and accept.
+
+    New helper `jsonl.h`.
+  - New `onSlotEnd()` hook. RotorLB now merges held two-hop data at slot end, as
+    `RotorLB.m` does, which makes snapshots consistent. Results are unchanged: the
+    reference comparison still passes.
+  - `rotortools.trace`: `build_trace()`, `validate()`, `make_trace()`, and a CLI.
+    `run_fluid(trace=True)`.
+  - The image adds `python3-jsonschema`.
+- **Evidence:** 9 new tests (`tests/python/test_trace.py`):
+  - an 8-rack trace (4 switches, RotorLB, finite demand, 4 cycles) **validates against
+    the schema**, and the schema rejects malformed traces;
+  - switch states follow the schedule;
+  - queues are continuous across steps;
+  - per-slot queue changes equal the transfers;
+  - delivered bytes match the simulator's receive records, and bytes are conserved;
+  - each circuit has offers and accepts in both directions;
+  - a direct-only trace has no indirection;
+  - a crossover16 trace validates.
+
+  An 8-rack, 6-slot trace is 65 KiB.
+- **Follow-ups:**
+  - Next is P1.6 (RotorNet replication experiments).
+  - Its 256-rack sweeps are heavy, so measure at 16, 32, and 64 racks first and ask
+    before any run over about 10 min or 4 GB.
