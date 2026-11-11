@@ -244,3 +244,88 @@ def main(argv: list[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# --------------------------------------------------------------------------------- route tables
+def _write_route_files(routes: list[dict[tuple[int, int], list[int]]], n: int, outdir: Path) -> Path:
+    """routes[k][(src, dst)] = switches; one 'rotorsim-routes 1' file per source rack."""
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    for s in range(n):
+        lines = ["rotorsim-routes 1", f"rack {s} racks {n} slices {len(routes)}"]
+        for k, table in enumerate(routes):
+            for d in range(n):
+                if d != s:
+                    lines.append(f"{k} {d} " + " ".join(map(str, table[(s, d)])))
+        (outdir / f"rack{s}.routes").write_text("\n".join(lines) + "\n")
+    return outdir
+
+
+def routes_bfs(lay: OperaLayout) -> list[dict[tuple[int, int], list[int]]]:
+    """Shortest paths per slice in the routing graph (u - 1 switches; Opera Sec 4.1). Ties broken
+    deterministically (lowest switch id first). Each hop is the switch whose circuit carries it."""
+    n, u = lay.n_racks, lay.n_switches
+    out = []
+    for k in range(lay.n_slices):
+        skip = lay.reconfiguring_after(k)
+        nbrs = [[] for _ in range(n)]  # (switch, peer) sorted by switch
+        for s in range(u):
+            if s == skip:
+                continue
+            m = lay.per_switch[s][lay.matching_index(s, k)]
+            for r, p in enumerate(m):
+                if p >= 0:
+                    nbrs[r].append((s, p))
+        table = {}
+        for src in range(n):
+            prev = {src: None}
+            frontier = [src]
+            while frontier:
+                nxt = []
+                for x in frontier:
+                    for s, y in nbrs[x]:
+                        if y not in prev:
+                            prev[y] = (x, s)
+                            nxt.append(y)
+                frontier = nxt
+            for d in range(n):
+                if d == src:
+                    continue
+                if d not in prev:
+                    raise RuntimeError(f"slice {k}: rack {d} unreachable from {src}")
+                path, y = [], d
+                while prev[y] is not None:
+                    x, s = prev[y]
+                    path.append(s)
+                    y = x
+                table[(src, d)] = path[::-1]
+        out.append(table)
+    return out
+
+
+def routes_from_opera_sim(path: str | Path) -> list[dict[tuple[int, int], list[int]]]:
+    """The authors' label-switched paths (one per pair and slice; identical for a slice's
+    epsilon/delta/r subslices). Ports ndl..ndl+u-1 are uplinks -> switch = port - ndl."""
+    with open(path) as f:
+        _hosts, ndl, _nul, _ntor = map(int, f.readline().split())
+        nsub = int(f.readline().split()[0])
+        for _ in range(nsub):
+            f.readline()
+        routes = [dict() for _ in range(nsub // 3)]
+        sub = None
+        for line in f:
+            v = line.split()
+            if len(v) == 1:
+                sub = int(v[0])
+            elif v and sub % 3 == 0:
+                routes[sub // 3][(int(v[0]), int(v[1]))] = [int(x) - ndl for x in v[2:]]
+    return routes
+
+
+def write_routes(lay_or_file, outdir: str | Path) -> Path:
+    """Per-rack route files for packet mode, from an OperaLayout (BFS) or an opera-sim file."""
+    if isinstance(lay_or_file, OperaLayout):
+        return _write_route_files(routes_bfs(lay_or_file), lay_or_file.n_racks, Path(outdir))
+    routes = routes_from_opera_sim(lay_or_file)
+    n = max(s for s, _ in routes[0]) + 1
+    return _write_route_files(routes, n, Path(outdir))
