@@ -140,3 +140,33 @@ Format:
   - P0.4 (Python tooling) is next.
   - The other figures' models (Fig 9 delivery time, Fig 11 buffering, Fig 12
     responsiveness) are at `/opt/rotornet/Figure*/` for use in step 1.6.
+
+## 2026-11-10 — P0.4 Python tooling, workloads, and tests
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase0/0.4-python-tooling`
+- **Done:**
+  - The image adds Ubuntu-packaged numpy, scipy, pandas, matplotlib, networkx, pyyaml, and
+    pytest. `PYTHONPATH=/work/tools`, so edits to `rotortools` need no rebuild.
+  - New package `tools/rotortools` with `workloads.py`, which:
+    - loads the Datamining, Websearch, and FB Hadoop flow-size CDFs from opera-sim;
+    - samples discrete flow sizes, network-wide Poisson arrivals at a target load, and
+      uniform inter-rack host pairs, following the authors' `generate_traffic.m`;
+    - reads and writes htsim flow files, 0-indexed with no trailing newline;
+    - provides a CLI (`python3 -m rotortools.workloads`).
+  - `tests/python/` (14 pytest tests) is the first stage of `tests/run_all.sh`.
+- **Evidence:**
+  - All 14 tests pass in 0.4 s.
+  - The KS distance between sampled and source CDF is < 0.01 for all 3 workloads, using
+    200k samples.
+  - **Arrival-rate formula versus the authors' data:** their published 1%-load Datamining
+    file has 10,383 flows. Our formula predicts 10,304 ± 102.
+  - Mean flow sizes:
+    - Datamining: 7.86 MB
+    - Hadoop: 4.87 MB
+    - Websearch: 1.88 MB
+  - A generated Websearch file at 108 racks ran in opera-sim's 3:1 Clos, and 101/101 flows
+    completed.
+  - The image is 2.45 GB; the rebuild took 31 s because the earlier layers were cached.
+- **Follow-ups:**
+  - Phase 0 is complete apart from the optional 0.6 (CI and prebuilt image).
+  - Next step: P1.1 (rotorsim design note and SST element skeleton).
