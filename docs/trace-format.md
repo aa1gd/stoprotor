@@ -110,6 +110,21 @@ python3 -m rotortools.trace --opera-sim -o opera108.json   # the authors' 108-ra
   `hops` lists the rotor switch of each hop (`rotortools.opera.routes_bfs`). The viewer
   computes paths itself with the same BFS (`model.js` `slicePath`). The embedded routes are
   the test oracle for that computation (`tests/viz/model.test.mjs`).
+- A pair with **no** low-latency path in a slice (the routing graph is split into
+  islands) has no entry in `routes[]`. The viewer computes islands itself
+  (`model.js` `connectivity`) and marks such slices; see "Connectivity" below.
+
+### Connectivity (computed by the viewer, not stored)
+
+For every slice the viewer finds the islands (connected components) of two graphs:
+the **low-latency graph** (every switch except the reconfiguring one) and **all circuits**
+(the reconfiguring switch included, since its circuits are up until `t_active_end_ns`). A
+pair has no path in a slice if its racks are in different islands. It also counts the pairs
+that no switch connects directly at any point in the trace's first cycle (`meta.n_m` steps).
+Any state other than `RECONFIGURING` counts as up, so a future `STOPPED` switch is part of the
+low-latency graph. Cost: one graph traversal per slice (islands), computed once when a trace
+loads: about 19 ms for all 108 slices of the 108-rack trace (the all-pairs path-length chart,
+which already existed, takes about 110 ms).
 
 ## Planned extensions (no version bump needed)
 

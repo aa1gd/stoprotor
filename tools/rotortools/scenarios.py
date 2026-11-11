@@ -160,6 +160,45 @@ def _opera_scenarios(add) -> None:
         sub="opera")
 
 
+    # C: an unlucky 8-rack layout whose low-latency graph splits in one slice ------------------
+    # Same size as A; the generator's first realization for seed 3, which opera_layout would
+    # normally reject (Sec 3.3: generate and test realizations). Shows what 'no path' looks like.
+    lay = op.opera_layout(8, 4, seed=3, n_runs=1, require_connected=False)
+    t = make_opera_trace(lay, SLOT_NS, RECONF_NS, cycles=2,
+                         description="Opera, 8 racks, u = 4, seed 3 (unchecked realization), 100 us slices")
+    validate(t)
+    split = [k for k in range(lay.n_slices) if len(op.slice_islands(lay, k)) > 1]
+    assert len(split) == 1, "exactly one split slice per cycle"
+    k = split[0]
+    isl, rsw = op.slice_islands(lay, k), lay.reconfiguring_after(k)
+    assert len(isl) == 2 and len(op.slice_islands(lay, k, exclude_reconfiguring=False)) == 1, \
+        "the reconfiguring switch is the only bridge"
+    lost = op.unreachable_pairs(isl)
+    a, b = isl[0][0], isl[1][0]
+    routes = op.routes_bfs(lay, allow_unreachable=True)
+    assert (a, b) not in routes[k] and (a, b) in routes[k + 1]
+    pk1 = routes[k + 1][(a, b)]
+    fmt = lambda m: "{" + ", ".join(map(str, m)) + "}"
+    add("3-split-8racks.trace.json", "Opera C · A slice with no path between some racks (schedule only)", t,
+        "Same size as Opera A (8 racks, u = 4, 100 µs slices), but an unlucky random layout (seed 3) that our "
+        "generator would normally reject. In one slice per cycle, the 3 switches that are not reconfiguring "
+        "do not connect every rack: the low-latency graph splits into islands.",
+        [f"Slice {k + 1} (and {k + 1 + lay.n_slices}): the Connectivity panel turns red. The racks split into "
+         f"islands {fmt(isl[0])} and {fmt(isl[1])}, so {lost} of 28 rack pairs have no low-latency path.",
+         f"Only S{rsw}, the switch reconfiguring at the end of that slice, bridges the two islands: counting "
+         "its circuits too, everything is connected again. Opera's routing cannot use it, because it goes "
+         "down before the slice ends.",
+         "The timeline's 'no path' chart is zero in every other slice. Stopping or failing a rotor "
+         "(StopRotor) can produce the same picture."],
+        [{"label": f"Slice {k + 1}: no path {a} → {b}", "step": k, "rack": a, "dst": b,
+          "text": f"Racks {a} and {b} are in different islands: every rack in {fmt(isl[1])} is marked ✕ "
+                  f"(no path from rack {a}). S{rsw}'s dashed circuits are the only links between the islands."},
+         {"label": f"Slice {k + 2}: reconnected", "step": k + 1, "rack": a, "dst": b,
+          "text": f"One slice later S{rsw} holds a new matching and another switch is reconfiguring; "
+                  f"the graph is connected again and {a} → {b} takes {len(pk1)} hop{'s' if len(pk1) > 1 else ''}."}],
+        sub="opera")
+
+
 def build(out: Path = OUT) -> list[dict]:
     """Regenerate every scenario into `out` (default viz/scenarios); returns the index entries."""
     lay8 = tp.rotornet_layout(8, 4)

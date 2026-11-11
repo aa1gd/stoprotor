@@ -207,5 +207,31 @@
     "text": "Two slices later the expander has changed: the path is now 3 hops through different racks and switches."
    }
   ]
+ },
+ {
+  "file": "opera/3-split-8racks.trace.json",
+  "title": "Opera C · A slice with no path between some racks (schedule only)",
+  "summary": "Same size as Opera A (8 racks, u = 4, 100 µs slices), but an unlucky random layout (seed 3) that our generator would normally reject. In one slice per cycle, the 3 switches that are not reconfiguring do not connect every rack: the low-latency graph splits into islands.",
+  "watch": [
+   "Slice 2 (and 10): the Connectivity panel turns red. The racks split into islands {0, 2, 4, 5} and {1, 3, 6, 7}, so 16 of 28 rack pairs have no low-latency path.",
+   "Only S2, the switch reconfiguring at the end of that slice, bridges the two islands: counting its circuits too, everything is connected again. Opera's routing cannot use it, because it goes down before the slice ends.",
+   "The timeline's 'no path' chart is zero in every other slice. Stopping or failing a rotor (StopRotor) can produce the same picture."
+  ],
+  "tour": [
+   {
+    "label": "Slice 2: no path 0 → 1",
+    "step": 1,
+    "rack": 0,
+    "dst": 1,
+    "text": "Racks 0 and 1 are in different islands: every rack in {1, 3, 6, 7} is marked ✕ (no path from rack 0). S2's dashed circuits are the only links between the islands."
+   },
+   {
+    "label": "Slice 3: reconnected",
+    "step": 2,
+    "rack": 0,
+    "dst": 1,
+    "text": "One slice later S2 holds a new matching and another switch is reconfiguring; the graph is connected again and 0 → 1 takes 2 hops."
+   }
+  ]
  }
 ]

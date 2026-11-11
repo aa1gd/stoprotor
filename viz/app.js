@@ -4,6 +4,8 @@ import * as M from "./model.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const COLOR = { direct: "#2a78d6", second_hop: "#eb6834", indirect: "#1baf7a" };
+const CRITICAL = "#d03b3b";   // dataviz status 'critical': always with an icon and a label
+const GOOD = "#0ca30c";       // dataviz status 'good'
 const PATH = "#6250d6";      // Opera path tool (categorical slot 7: unused by transfer kinds)
 const QCOLOR = { L: COLOR.direct, N: COLOR.second_hop, H: COLOR.indirect };
 const QLABEL = {
@@ -64,6 +66,7 @@ function legend(container, items) {
     if (it.ring) {
       sw.className = "ring";
       sw.style.borderColor = it.color;
+      if (it.dash) sw.style.borderStyle = "dashed";
       if (it.fill) sw.style.background = it.fill;
     } else if (it.line) {
       sw.className = "line";
@@ -104,6 +107,10 @@ function setTrace(trace, name) {
   if (state.dst === state.rack) state.dst = (state.rack + 1) % nR;
   const slices = M.isSliceTrace(trace), schedOnly = M.isScheduleOnly(trace);
   $("path-panel").hidden = !slices;
+  $("conn-panel").hidden = !slices;
+  $("fig-conn").hidden = !slices;
+  state.neverDirect = slices ? M.neverDirect(trace) : 0;
+  state.anySplit = slices && state.series.some((p) => p.unreachable > 0);
   $("rack-panel").hidden = schedOnly;
   $("fig-queued").hidden = schedOnly;
   $("kind-legend").hidden = schedOnly;
@@ -117,6 +124,7 @@ function setTrace(trace, name) {
       { color: "#2a78d6", fill: "#ecebfb", label: "source rack", ring: true },
       { color: PATH, fill: "#ecebfb", label: "destination rack", ring: true },
       { color: "#5b5b57", fill: "#ecebfb", label: "relay rack", ring: true },
+      ...(state.anySplit ? [{ color: CRITICAL, fill: "#f0efec", label: "✕ no path from source this slice", ring: true, dash: true }] : []),
     ]);
   }
   const u = slices ? "slice" : "slot";
@@ -324,7 +332,7 @@ function render() {
   renderNetwork(v);
   renderSwitches(v);
   if (!M.isScheduleOnly(t)) renderRack(v);
-  if (M.isSliceTrace(t)) renderPath(v);
+  if (M.isSliceTrace(t)) { renderConnectivity(v); renderPath(v); }
   renderTimeline(v);
   if (M.isScheduleOnly(t)) renderRoutesTable(v); else renderTable(v);
 }
@@ -342,6 +350,8 @@ function renderNetwork(v) {
   const slices = M.isSliceTrace(state.trace);
   const path = slices ? M.slicePath(v, n, state.rack, state.dst) : null;
   const onPath = new Set(path ? path.racks : []);
+  const conn = slices ? M.connectivity(v, n) : null;
+  const cut = (r) => conn && conn.lowlat.island[r] !== conn.lowlat.island[state.rack];   // no path from source
   const defs = el("defs", {}, svg);
   for (const k of M.KINDS) {
     const mk = el("marker", { id: `arrow-${k}`, viewBox: "0 0 10 10", refX: "8.5", refY: "5",
@@ -406,11 +416,11 @@ function renderNetwork(v) {
   for (let r = 0; r < n; r++) {
     const [x, y] = rackPos(r, n);
     const cls = `rack-node${r === state.rack ? " selected" : ""}${path && r === state.dst ? " dst" : ""}` +
-                `${onPath.has(r) ? " on-path" : ""}`;
+                `${onPath.has(r) ? " on-path" : ""}${cut(r) ? " cut" : ""}`;
     const g = el("g", { class: cls, tabindex: 0, role: "button", "aria-label": `rack ${r}` }, gR);
     el("circle", { cx: x, cy: y, r: nodeR }, g);
     if (n <= 40) el("text", { x, y }, g, String(r));
-    else if (r === state.rack || onPath.has(r)) {   // large networks: label only the racks in play
+    else if (r === state.rack || onPath.has(r) || (cut(r) && r === state.dst)) {   // large networks: label only the racks in play
       const [lx, ly] = rackPos(r, n, 245 + 18);
       el("text", { x: lx, y: ly, style: "font-size:11px" }, g, String(r));
     }
@@ -423,7 +433,7 @@ function renderNetwork(v) {
     hover(g, () => {
       if (M.isScheduleOnly(state.trace)) {
         const nd = r === state.rack ? null : M.nextDirect(state.trace, v.index, state.rack, r);
-        return `<b>Rack ${r}</b>` + (nd ? `<br>direct circuit from rack ${state.rack}: ${nd.ahead === 0 ? "this" : "in " + nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""} (S${nd.switch})` : "") +
+        return `<b>Rack ${r}</b>` + (cut(r) ? `<br>✕ no low-latency path from rack ${state.rack} this ${unit()}` : "") + (nd ? `<br>direct circuit from rack ${state.rack}: ${nd.ahead === 0 ? "this" : "in " + nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""} (S${nd.switch})` : "") +
           `<br>click: path source · shift-click: destination`;
       }
       const s = q[r].totals;
@@ -532,7 +542,7 @@ function renderRlb(v, r) {
 
 function describePath(v, a, b) {
   const p = M.slicePath(v, state.trace.meta.n_racks, a, b);
-  if (!p) return "unreachable this " + unit();
+  if (!p) return "✕ no path this " + unit();
   return p.racks.map((r, i) => (i === 0 ? `${r}` : ` –S${p.hops[i - 1]}→ ${r}`)).join("");
 }
 
@@ -544,17 +554,52 @@ function renderPath(v) {
   const nd = M.nextDirect(t, v.index, a, b);
   const skip = M.reconfiguringSwitch(v);
   const sliceNs = t.meta.slot_ns;
-  let html = `<p><b>Low-latency path this ${unit()}</b> (${p ? p.hops.length : "–"} hop${p && p.hops.length === 1 ? "" : "s"}):<br>` +
-             `<span class="hops">${describePath(v, a, b)}</span></p>`;
+  let html = p
+    ? `<p><b>Low-latency path this ${unit()}</b> (${p.hops.length} hop${p.hops.length === 1 ? "" : "s"}):<br>` +
+      `<span class="hops">${describePath(v, a, b)}</span></p>`
+    : `<p><b>Low-latency path this ${unit()}</b>: <span class="status-icon" style="color:${CRITICAL}">✕</span> ` +
+      `<b>none</b>. Racks ${a} and ${b} are in different islands of the low-latency graph (see Connectivity).</p>`;
   if (skip >= 0) html += `<p class="muted">Avoids S${skip}, which reconfigures at the end of this ${unit()} ` +
                          `(its circuits are dashed).</p>`;
   if (nd) {
     const when = nd.ahead === 0 ? `this ${unit()}` : `in ${nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""} (${M.fmtUs(nd.ahead * sliceNs)})`;
     html += `<p><b>Direct circuit</b> ${a}↔${b}: ${when}, on S${nd.switch}` +
             (nd.step < t.steps.length ? ` — ${unit()} ${nd.step + 1}` : " (next cycle)") + `.</p>` +
-            `<p class="muted">Bulk traffic waits for this circuit; low-latency traffic takes the path above now.</p>`;
+            `<p class="muted">Bulk traffic waits for this circuit; ` +
+            (p ? `low-latency traffic takes the path above now.</p>` : `low-latency traffic has no path until the graph reconnects.</p>`);
   }
   $("path-info").innerHTML = html;
+}
+
+function islandList(islands, max = 6) {
+  const show = islands.slice(0, max).map((m) => `{${m.length > 12 ? m.slice(0, 12).join(", ") + ", …" : m.join(", ")}}`);
+  return show.join(" ") + (islands.length > max ? ` and ${islands.length - max} more` : "");
+}
+
+function connLine(ok, title, text) {
+  const icon = ok ? `<span class="status-icon" style="color:${GOOD}">✓</span>` : `<span class="status-icon" style="color:${CRITICAL}">✕</span>`;
+  return `<p class="conn-line">${icon} <span><b>${title}</b>: ${text}</span></p>`;
+}
+
+function renderConnectivity(v) {
+  const n = state.trace.meta.n_racks, pairs = n * (n - 1) / 2, u = unit();
+  const c = M.connectivity(v, n), skip = M.reconfiguringSwitch(v);
+  const describe = (g) => g.islands.length === 1
+    ? `connected: all ${pairs} rack pairs have a path`
+    : `split into ${g.islands.length} islands; <b>${g.unreachable} of ${pairs}</b> rack pairs have no path. ` +
+      `Islands: ${islandList(g.islands)}`;
+  let html = connLine(c.lowlat.islands.length === 1, `Low-latency graph this ${u}` + (skip >= 0 ? ` (without S${skip})` : ""),
+                      describe(c.lowlat));
+  if (skip >= 0)
+    html += connLine(c.all.islands.length === 1, `All circuits up this ${u} (with S${skip}, until ${M.fmtUs(v.tActiveEndNs)})`,
+                     describe(c.all));
+  const nd = state.neverDirect, cyc = state.trace.meta.n_m;
+  html += connLine(nd === 0, `Direct circuits over a cycle (${cyc} ${u}s)`,
+                   nd === 0 ? `every rack pair gets one` : `<b>${nd} of ${pairs}</b> rack pairs never get one`);
+  const split = state.series.filter((p) => p.unreachable > 0).length;
+  html += `<p class="muted">${split === 0 ? `The low-latency graph is connected in every ${u} of this trace.`
+    : `The low-latency graph is split in ${split} of ${state.series.length} ${u}s (red in the timeline).`}</p>`;
+  $("conn-info").innerHTML = html;
 }
 
 function renderRoutesTable(v) {
@@ -598,7 +643,8 @@ function lineChart(svg, values, opts) {
     el("text", { x: x(i), y: H - 6, "text-anchor": "middle" }, ax, String(i + 1));
   el("line", { x1: x(state.k), x2: x(state.k), y1: padT, y2: H - padB, stroke: "#2b2b29", "stroke-width": 1, "stroke-dasharray": "3 3" }, svg);
   for (const s of values) {
-    el("polyline", { points: s.data.map((d, i) => `${x(i)},${y(d)}`).join(" "), fill: "none", stroke: s.color, "stroke-width": 2 }, svg);
+    el("polyline", { points: s.data.map((d, i) => `${x(i)},${y(d)}`).join(" "), fill: "none", stroke: s.color, "stroke-width": 2,
+                     ...(s.dash ? { "stroke-dasharray": "5 4" } : {}) }, svg);
     s.data.forEach((d, i) => el("circle", { cx: x(i), cy: y(d), r: i === state.k ? 5 : 3, fill: i === state.k ? s.color : "#fff",
                                              stroke: s.color, "stroke-width": 2 }, svg));
   }
@@ -615,8 +661,17 @@ function renderTimeline() {
   const s = state.series;
   const u = unit();
   $("timeline-sub").textContent = `(click a ${u} to jump)`;
+  if (M.isSliceTrace(state.trace)) {
+    $("cap-conn").textContent = `Rack pairs with no path, per ${u} (of ${state.trace.meta.n_racks * (state.trace.meta.n_racks - 1) / 2})`;
+    legend($("conn-legend"), [{ color: CRITICAL, label: "✕ low-latency graph", line: true },
+                              { color: "#8a8a86", label: "all circuits up", line: true, dash: true }]);
+    lineChart($("chart-conn"), [
+      { label: "no low-latency path", color: CRITICAL, data: s.map((p) => p.unreachable) },
+      { label: "no path on any circuit", color: "#8a8a86", data: s.map((p) => p.unreachableAll), dash: true },
+    ], { ymax: Math.max(4, ...s.map((p) => p.unreachable)), fmt: (v, tip, dec) => v.toFixed(tip ? 0 : dec) });
+  }
   if (M.isScheduleOnly(state.trace)) {
-    $("cap-thr").textContent = `Low-latency path length per ${u}, all rack pairs (hops)`;
+    $("cap-thr").textContent = `Low-latency path length per ${u}, over rack pairs that have a path (hops)`;
     legend($("thr-legend"), [{ color: PATH, label: "mean", line: true }, { color: "#8a8a86", label: "max", line: true }]);
     lineChart($("chart-thr"), [
       { label: "mean hops", color: PATH, data: s.map((p) => p.pathMean) },

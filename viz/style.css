@@ -127,3 +127,7 @@ svg text { font-family: inherit; fill: var(--ink); }
 #path-info p { margin: 6px 0; }
 .hops { font-family: ui-monospace, monospace; }
 tr.current td { background: #f1f0fb; }
+.rack-node.cut circle { stroke: #d03b3b; stroke-width: 2.5; stroke-dasharray: 4 3; fill: #f0efec; }
+.conn-line { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; font-size: 13.5px; }
+.status-icon { font-weight: 700; }
+.rack-node.dst.cut circle { stroke: #6250d6; }

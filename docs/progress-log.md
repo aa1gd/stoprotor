@@ -607,3 +607,28 @@ Format:
     5).
 - Left: stage B (packet tracing) and Godwin's sign-off on the look.
 
+
+## 2026-11-11 — P4.1 stage A, follow-up: network key and connectivity (Godwin's requests)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - A key for the Opera network view: circuit, reconfiguring circuit (dashed), path, source,
+    destination, relay, and (when the trace has a split slice) racks with no path.
+  - Connectivity, computed by the viewer for every slice (`model.js` `connectivity`,
+    `neverDirect`). It shows the islands of the low-latency graph and of all up circuits,
+    and the pairs that never get a direct circuit in a cycle. A Connectivity panel uses ✓/✕
+    with labels. Racks with no path from the source get a red dashed ring and a ✕. The path
+    tool explains a missing path, and a timeline chart counts pairs with no path per slice.
+  - `rotortools.opera`: `slice_islands`, `unreachable_pairs`; `opera_layout(...,
+    require_connected=False)`; `routes_bfs(..., allow_unreachable=True)` (used by traces).
+  - Scenario **Opera C**: the generator's first realization for 8 racks, u = 4, seed 3 (which
+    it normally rejects). Slice 2 of each cycle splits into {0, 2, 4, 5} and {1, 3, 6, 7}
+    (16 of 28 pairs with no path); only the reconfiguring switch S2 bridges them.
+- Evidence:
+  - Node: 47 viz tests pass. Islands partition the racks, the routes embedded in small traces
+    are present exactly for the reachable pairs, Opera A and B are connected in every slice,
+    and C splits once per cycle.
+  - Hand-made 4-rack case: islands, `slicePath` = null, and `neverDirect` = 2.
+  - pytest: 148 pass, including the new islands/tolerant-routes test. The committed scenarios
+    equal the generator's output.
+  - Headless-Chrome screenshots of C at the split slice and of B.
+  - Cost: islands for all 108 slices of the 108-rack trace take 19 ms, computed once at load.

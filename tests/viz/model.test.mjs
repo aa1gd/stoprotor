@@ -126,6 +126,12 @@ for (const path of traces) {
       for (const [a, b] of pairs) {
         if (a === b) continue;
         const p = M.slicePath(v, n, a, b);
+        const conn = M.connectivity(v, n).lowlat;
+        if (conn.island[a] !== conn.island[b]) {           // split slice: no path, and no route
+          assert.equal(p, null, `slice ${k}: ${a}->${b} has no path`);
+          if (n <= 16) assert.equal(want.has(`${a},${b}`), false, `slice ${k}: no route ${a}->${b}`);
+          continue;
+        }
         assert.ok(p, `slice ${k}: ${a}->${b} reachable`);
         assert.equal(p.racks[0], a); assert.equal(p.racks.at(-1), b);
         assert.equal(p.hops.length, p.racks.length - 1);
@@ -138,7 +144,9 @@ for (const path of traces) {
         if (want.size) { assert.deepEqual(p.hops, want.get(`${a},${b}`), `slice ${k}: ${a}->${b}`); checked++; }
       }
     });
-    if (n <= 16) assert.equal(checked, trace.steps.length * n * (n - 1), "all routes compared");
+    if (n <= 16) assert.equal(checked, sum(trace.steps.map((st) => st.routes.length)), "all routes compared");
+    if (n <= 16) assert.equal(checked + 2 * sum(M.series(trace).map((p) => p.unreachable)),
+                              trace.steps.length * n * (n - 1), "every ordered pair: a route or no path");
   });
 
   test(`${name}: nextDirect finds the first slice with a direct circuit, within one cycle`, () => {
@@ -156,6 +164,20 @@ for (const path of traces) {
     }
   });
 
+  test(`${name}: connectivity: islands partition the racks; the reconfiguring switch only adds links`, () => {
+    trace.steps.forEach((st, k) => {
+      const c = M.connectivity(M.stepView(trace, k), n);
+      for (const g of [c.lowlat, c.all]) {
+        assert.deepEqual(g.islands.flat().sort((x, y) => x - y), [...Array(n).keys()], `slice ${k}`);
+        g.islands.forEach((m, i) => m.forEach((r) => assert.equal(g.island[r], i)));
+        assert.equal(g.unreachable, n * (n - 1) / 2 - sum(g.islands.map((m) => m.length * (m.length - 1) / 2)));
+      }
+      assert.ok(c.all.unreachable <= c.lowlat.unreachable, `slice ${k}`);
+      if (st.routes) assert.equal(st.routes.length, n * (n - 1) - 2 * c.lowlat.unreachable, `slice ${k}: routes`);
+    });
+    assert.equal(M.neverDirect(trace), 0, "Opera: every pair gets a direct circuit once per cycle");
+  });
+
   test(`${name}: path-length series matches the routes`, () => {
     const s = M.series(trace);
     trace.steps.forEach((st, k) => {
@@ -166,3 +188,34 @@ for (const path of traces) {
     });
   });
 }
+
+// Scenario claims: A and B are connected in every slice; C splits in exactly one slice per cycle
+// into two islands that only the reconfiguring switch bridges.
+test("Opera connectivity per scenario", () => {
+  const load = (f) => JSON.parse(readFileSync(root + "opera/" + f, "utf8"));
+  for (const f of ["1-slices-8racks.trace.json", "2-authors-108racks.trace.json"])
+    assert.ok(M.series(load(f)).every((p) => p.unreachable === 0 && p.islands === 1), f);
+  const c = load("3-split-8racks.trace.json"), s = M.series(c);
+  const split = s.filter((p) => p.unreachable > 0);
+  assert.equal(split.length, c.meta.cycles, "one split slice per cycle");
+  for (const p of split) {
+    assert.equal(p.islands, 2);
+    assert.equal(p.unreachable, 16);
+    assert.equal(p.unreachableAll, 0, "the reconfiguring switch bridges the islands");
+  }
+});
+
+test("connectivity of a hand-made split: two islands, and a switch that never connects a pair", () => {
+  // 4 racks; S0 pairs {0,1},{2,3}; S1 (reconfiguring) pairs {0,2},{1,3}: lowlat islands {0,1} {2,3}
+  const st = (k) => ({ index: k, cycle: 0, slot_in_cycle: k, t_start_ns: k, t_active_end_ns: k + 1, t_end_ns: k + 1,
+    switches: [{ id: 0, state: "ACTIVE", matching: 0, pairs: [[0, 1], [2, 3]] },
+               { id: 1, state: "RECONFIGURING", matching: 0, pairs: [[0, 2], [1, 3]] }],
+    transfers: [], rlb: [], drops: [], queues: { start: [], end: [] }, delivered: [0, 0, 0, 0], throughput_active: 0 });
+  const trace = { meta: { n_racks: 4, n_switches: 2, n_m: 1, step: "slice", mode: "schedule" }, steps: [st(0)] };
+  const c = M.connectivity(M.stepView(trace, 0), 4);
+  assert.deepEqual(c.lowlat.islands, [[0, 1], [2, 3]]);
+  assert.equal(c.lowlat.unreachable, 4);
+  assert.deepEqual(c.all.islands, [[0, 1, 2, 3]]);
+  assert.equal(M.slicePath(M.stepView(trace, 0), 4, 0, 3), null);
+  assert.equal(M.neverDirect(trace), 2, "0-3 and 1-2 are never directly connected");
+});

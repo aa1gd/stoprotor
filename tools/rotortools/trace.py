@@ -191,7 +191,7 @@ def make_opera_trace(lay: "op.OperaLayout", slice_ns: int, reconfig_ns: int, cyc
     `reconfig_ns`, so low-latency routing avoids it for the whole slice (Opera Sec 4.1)."""
     n, u, ns = lay.n_racks, lay.n_switches, lay.n_slices
     sched = op.to_schedule(lay, slice_ns, reconfig_ns)
-    routes = op.routes_bfs(lay) if n <= ROUTES_MAX_RACKS else None
+    routes = op.routes_bfs(lay, allow_unreachable=True) if n <= ROUTES_MAX_RACKS else None
     steps = []
     for k in range(cycles * ns):
         kk = k % ns

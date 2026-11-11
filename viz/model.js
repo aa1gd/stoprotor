@@ -83,12 +83,13 @@ export function reconfiguringSwitch(view) {
 }
 
 /** Neighbours in this step's low-latency routing graph: the circuits of every switch that is
- *  not reconfiguring (Opera Sec 4.1), listed per rack in increasing switch id. */
-export function sliceNeighbours(view, n) {
+ *  not reconfiguring (Opera Sec 4.1), listed per rack in increasing switch id. With `all`, the
+ *  reconfiguring switch's circuits count too (they are up until it goes down). */
+export function sliceNeighbours(view, n, all = false) {
   const nbrs = Array.from({ length: n }, () => []);
   const sws = [...view.switches].sort((a, b) => a.id - b.id);
   for (const sw of sws) {
-    if (sw.state === "RECONFIGURING") continue;
+    if (sw.state === "RECONFIGURING" && !all) continue;
     for (const [a, b] of sw.pairs) { nbrs[a].push([sw.id, b]); nbrs[b].push([sw.id, a]); }
   }
   for (const list of nbrs) list.sort((x, y) => x[0] - y[0]);
@@ -145,6 +146,38 @@ export function pathLengths(view, n) {
   return { mean: count ? total / count : 0, max, hist };
 }
 
+/** Islands (connected components) of a graph given as neighbour lists: { island: rack -> island
+ *  id, islands: [[racks]] ordered by smallest rack, unreachable: unordered pairs with no path }. */
+function islandsOf(nbrs) {
+  const n = nbrs.length, island = new Array(n).fill(-1), islands = [];
+  for (let r = 0; r < n; r++) {
+    if (island[r] >= 0) continue;
+    const id = islands.length, members = [r];
+    island[r] = id;
+    for (let i = 0; i < members.length; i++)
+      for (const [, y] of nbrs[members[i]]) if (island[y] < 0) { island[y] = id; members.push(y); }
+    islands.push(members.sort((a, b) => a - b));
+  }
+  const unreachable = n * (n - 1) / 2 - islands.reduce((a, m) => a + m.length * (m.length - 1) / 2, 0);
+  return { island, islands, unreachable };
+}
+
+/** Which rack pairs can reach each other in this step: islands of the low-latency graph
+ *  (`lowlat`, without the reconfiguring switch) and of every circuit that is up (`all`). */
+export function connectivity(view, n) {
+  return { lowlat: islandsOf(sliceNeighbours(view, n)), all: islandsOf(sliceNeighbours(view, n, true)) };
+}
+
+/** Unordered rack pairs that no switch connects directly in any step of the first cycle
+ *  (`meta.n_m` steps): they never get a direct circuit, so bulk traffic between them must relay. */
+export function neverDirect(trace) {
+  const n = trace.meta.n_racks, period = Math.min(trace.meta.n_m || trace.steps.length, trace.steps.length);
+  const seen = new Set();
+  for (const st of trace.steps.slice(0, period))
+    for (const sw of st.switches) for (const [a, b] of sw.pairs) if (a !== b) seen.add(a < b ? a * n + b : b * n + a);
+  return n * (n - 1) / 2 - seen.size;
+}
+
 /** The next step (this one included) in which some switch directly connects a and b. Bulk can
  *  use a reconfiguring switch's circuit until it goes down, so every state counts. Beyond the
  *  last step the schedule repeats with period meta.n_m. Returns { step, switch, ahead } or null. */
@@ -176,6 +209,10 @@ export function series(trace) {
       const pl = pathLengths({ switches: st.switches }, trace.meta.n_racks);
       out.pathMean = pl.mean;
       out.pathMax = pl.max;
+      const c = connectivity({ switches: st.switches }, trace.meta.n_racks);
+      out.unreachable = c.lowlat.unreachable;
+      out.unreachableAll = c.all.unreachable;
+      out.islands = c.lowlat.islands.length;
     }
     return out;
   });

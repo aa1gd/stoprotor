@@ -104,9 +104,11 @@ def random_factorization(n: int, rng: np.random.Generator, swaps: int | None = N
     return [ms[i] for i in rng.permutation(n)]
 
 
-def opera_layout(n: int, u: int, seed: int, n_runs: int = 3) -> OperaLayout:
+def opera_layout(n: int, u: int, seed: int, n_runs: int = 3, require_connected: bool = True) -> OperaLayout:
     """Random Opera layout; best of `n_runs` realizations by mean slice path length (Sec 3.3:
-    'it would be trivial to generate and test additional realizations')."""
+    'it would be trivial to generate and test additional realizations'). Realizations whose
+    low-latency graph is disconnected in some slice are rejected unless `require_connected` is
+    False (then the first realization is returned as is: used to demo a split network)."""
     if n % u:
         raise ValueError("N must be divisible by u (N/u matchings per switch)")
     rng = np.random.default_rng(seed)
@@ -115,6 +117,8 @@ def opera_layout(n: int, u: int, seed: int, n_runs: int = 3) -> OperaLayout:
         ms = random_factorization(n, rng)
         per = [ms[s * (n // u):(s + 1) * (n // u)] for s in range(u)]
         lay = OperaLayout(n, u, per)
+        if not require_connected:
+            return lay
         h = path_length_hist(lay)
         if h.get(-1, 0):                  # disconnected slice: reject
             continue
@@ -180,6 +184,22 @@ def path_length_hist(lay: OperaLayout, exclude_reconfiguring: bool = True) -> di
 def slices_connected(lay: OperaLayout, exclude_reconfiguring: bool = True) -> list[bool]:
     return [connected_components(csr_matrix(lay.slice_adjacency(k, exclude_reconfiguring)),
                                  directed=False)[0] == 1 for k in range(lay.n_slices)]
+
+
+def slice_islands(lay: OperaLayout, k: int, exclude_reconfiguring: bool = True) -> list[list[int]]:
+    """Connected components ('islands') of slice k's graph, each sorted, ordered by smallest rack.
+    One island = every rack pair has a path."""
+    _, lab = connected_components(csr_matrix(lay.slice_adjacency(k, exclude_reconfiguring)), directed=False)
+    groups: dict[int, list[int]] = {}
+    for r, c in enumerate(lab):
+        groups.setdefault(int(c), []).append(r)
+    return sorted(groups.values())
+
+
+def unreachable_pairs(islands: list[list[int]]) -> int:
+    """Unordered rack pairs with no path between them, given the islands."""
+    n = sum(len(i) for i in islands)
+    return n * (n - 1) // 2 - sum(len(i) * (len(i) - 1) // 2 for i in islands)
 
 
 def direct_pair_coverage(lay: OperaLayout) -> np.ndarray:
@@ -261,9 +281,10 @@ def _write_route_files(routes: list[dict[tuple[int, int], list[int]]], n: int, o
     return outdir
 
 
-def routes_bfs(lay: OperaLayout) -> list[dict[tuple[int, int], list[int]]]:
+def routes_bfs(lay: OperaLayout, allow_unreachable: bool = False) -> list[dict[tuple[int, int], list[int]]]:
     """Shortest paths per slice in the routing graph (u - 1 switches; Opera Sec 4.1). Ties broken
-    deterministically (lowest switch id first). Each hop is the switch whose circuit carries it."""
+    deterministically (lowest switch id first). Each hop is the switch whose circuit carries it.
+    An unreachable pair raises, unless `allow_unreachable` (then the pair is left out)."""
     n, u = lay.n_racks, lay.n_switches
     out = []
     for k in range(lay.n_slices):
@@ -292,6 +313,8 @@ def routes_bfs(lay: OperaLayout) -> list[dict[tuple[int, int], list[int]]]:
                 if d == src:
                     continue
                 if d not in prev:
+                    if allow_unreachable:
+                        continue
                     raise RuntimeError(f"slice {k}: rack {d} unreachable from {src}")
                 path, y = [], d
                 while prev[y] is not None:

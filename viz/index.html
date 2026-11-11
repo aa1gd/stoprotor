@@ -71,6 +71,10 @@
       <h2>Rotor switches</h2>
       <div id="switches"></div>
     </div>
+    <div class="panel" id="conn-panel" hidden>
+      <h2>Connectivity <span class="muted">(which rack pairs can reach each other)</span></h2>
+      <div id="conn-info"></div>
+    </div>
     <div class="panel" id="path-panel" hidden>
       <h2>Path tool <span class="muted">(Opera low-latency routing)</span></h2>
       <div class="path-pick">
@@ -98,6 +102,7 @@
     <h2>Timeline <span class="muted" id="timeline-sub">(click a slot to jump)</span></h2>
     <div class="charts">
       <figure><figcaption id="cap-thr">Throughput per slot (relative to circuit-up capacity)</figcaption><div class="legend" id="thr-legend"></div><svg id="chart-thr"></svg></figure>
+      <figure id="fig-conn" hidden><figcaption id="cap-conn">Rack pairs with no path, per slice</figcaption><div class="legend" id="conn-legend"></div><svg id="chart-conn"></svg></figure>
       <figure id="fig-queued"><figcaption>Queued at slot end (bytes)</figcaption><div class="legend" id="queued-legend"></div><svg id="chart-queued"></svg></figure>
     </div>
   </section>
