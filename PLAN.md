@@ -20,7 +20,7 @@
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ◐ 2.1 done |
-| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.2 done, 3.3 awaiting sign-off |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.2 done; 3.3–3.5 in review (PRs #17, #18, #19) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
@@ -380,7 +380,7 @@ docs/papers/                 # the PDFs
   - the non-hybrid RotorNet mode (all traffic as bulk, simultaneous reconfiguration)
     runs.
 
-### ☐ 3.5 Cross-validation against opera-sim
+### ☑ 3.5 Cross-validation against opera-sim
 - Run identical small configurations (the same topology file, workload seed, and
   load) in SST and in opera-sim, and compare FCT distributions.
 - **Accept when:** median and p99 FCT agree within ~20% per flow-size bucket, or the

@@ -492,3 +492,20 @@ Format:
 - Interpretation to review: PLAN's "lone 100 MB flow achieves at least 90% of line rate over its
   direct slots" is tested as the steady-state rate against the rate RotorLB can use. A lone flow
   sends almost everything two-hop: only 1 circuit in N is direct.
+
+## 2026-11-10 — P3.5 Cross-validation against opera-sim
+- Author/session: Godwin (Claude Code).
+- Done:
+  - `rotortools.operasim` runs the authors' Opera, Clos and expander binaries with their
+    run-script settings and parses their FCT lines. It will be reused for the 3.6 baselines.
+  - `experiments/opera/xval/` runs identical inputs (the authors' topology file and one flow
+    file) through both simulators and compares FCT per size bucket.
+  - `run_packet(rlb_epsilon_ns=...)` reproduces opera-sim's RLB slot of (u−1)·slice + ε.
+- Evidence (`docs/results/opera.md`): Websearch at 1% and 5% load, 1,268 flows, all complete in
+  both simulators.
+  - Medians and p99s agree within 9% for flows ≥ 10 KB.
+  - Bulk FCTs are identical at 1% load.
+  - Flows < 10 KB are 17–20% faster in ours, a constant 2–4.5 µs that opera-sim adds to every
+    small flow. Ours equals the analytic minimum.
+- Runtime: about 6 minutes total. opera-sim takes 117 s and 180 s at ≤ 2.0 GB; our SST takes
+  18 s and 35 s.
