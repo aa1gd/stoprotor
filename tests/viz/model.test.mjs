@@ -157,9 +157,9 @@ for (const path of traces) {
       for (const k of [0, Math.floor(trace.steps.length / 2), trace.steps.length - 1]) {
         const r = M.nextDirect(trace, k, a, b);
         assert.ok(r && r.ahead < period, `${a}-${b} from slice ${k}`);
-        const st = trace.steps[r.step % trace.steps.length];
-        assert.equal(linked(st, a, b).id, r.switch);
-        for (let j = k; j < r.step; j++) assert.equal(linked(trace.steps[j % trace.steps.length], a, b), undefined);
+        const at = (j) => ({ switches: M.switchesAt(trace, j) });   // trace step, or schedule beyond it
+        assert.equal(linked(at(r.step), a, b).id, r.switch);
+        for (let j = k; j < r.step; j++) assert.equal(linked(at(j), a, b), undefined);
       }
     }
   });
@@ -279,7 +279,9 @@ test("RotorNet traffic traces keep the traffic view (no connections panels)", ()
     for (const k of [0, 1, 10, t.steps.length - 1])
       for (const which of ["start", "end"])
         for (let r = 0; r < n; r++) {
-          const snap = t.steps[k].pkt_queues[which].find((q) => q.rack === r);
+          const z = new Array(n).fill(0);
+          const snap = t.steps[k].pkt_queues[which].find((q) => q.rack === r) ||
+            { up: Array.from({ length: t.meta.n_switches }, () => [0, 0, 0]), nic: [0, 0, 0], down: [0, 0, 0], ll: z, rl: z, rn: z };
           const pr = M.pktRack(M.stepView(t, k), r, which);
           pr.rows.forEach((row, d) => {
             assert.equal(row.ll, snap.ll[d]);
@@ -322,3 +324,27 @@ test("RotorNet traffic traces keep the traffic view (no connections panels)", ()
       assert.equal(f.class, f.bytes >= t.meta.lowlat_cutoff ? "bulk" : "lowlat", `flow ${f.id}`);
   });
 }
+
+// PLAN 4.2: a trace shorter than a cycle (Opera H: 16 of 108 slices) still answers "never direct"
+// for the whole cycle, and its last slice keeps its end-of-slice queue snapshot.
+test("Opera H: never-direct uses the full schedule; the last slice has its end snapshot", () => {
+  const t = JSON.parse(readFileSync(root + "opera/8-authors-108racks-packets.trace.json", "utf8"));
+  assert.ok(t.steps.length < t.meta.n_m);
+  assert.equal(M.neverDirect(t), 0);
+  const s = M.series(t);
+  assert.ok(s.at(-1).queuedBulk > 0, "the 20 MB flow is still queued at the end");
+  assert.ok(t.steps.at(-1).pkt_queues.end.length > 0);
+});
+
+test("switchesAt: the schedule reproduces every traced step (so it can stand in beyond the trace)", () => {
+  for (const f of ["opera/1-slices-8racks.trace.json", "opera/2-authors-108racks.trace.json",
+                   "rotornet/8-connections-crossover16.trace.json"]) {
+    const t = JSON.parse(readFileSync(root + f, "utf8"));
+    const short = { ...t, steps: t.steps.slice(0, 1) };          // force the schedule path
+    t.steps.forEach((st, j) => {
+      const want = st.switches.map((w) => JSON.stringify([w.id, w.pairs])).sort();
+      const got = M.switchesAt(short, j).map((w) => JSON.stringify([w.id, w.pairs])).sort();
+      if (j > 0) assert.deepEqual(got, want, `${f} step ${j}`);
+    });
+  }
+});

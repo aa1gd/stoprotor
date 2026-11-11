@@ -693,3 +693,30 @@ Format:
     (unchanged).
 - Signed off by Godwin (2026-11-11): "opera d is good. the new features are good." 4.1 ticked.
   Next: PLAN 4.2 (teaching scenarios; Opera D covers part of its scenario 2).
+
+## 2026-11-11 — P4.2 Opera teaching scenarios (PR open for sign-off)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - **Opera E (#1, Fig 5):** a schedule-only trace on `opera_layout(8, 4, seed=455)`, found by
+    search so that the paper's stated Fig 5 facts hold (deviation #17). Slice 4 is Fig 5a
+    (0 → 5 → 7 via S3, S1); slice 8 is Fig 5b (S1 connects 0 and 7).
+  - **Opera F (#2):** host 0 starts 100 KB and 20 MB flows to rack 7 in slice 4. The small flow
+    takes Fig 5a's path and finishes in 89 µs. The 20 MB flow never uses a multi-hop path:
+    RotorLB sends it to intermediates, and directly only while 0–7 is up.
+  - **Opera G (#3):** in slice 2 the reconfiguring S2 holds the 0–1 circuit. A 60 KB
+    low-latency flow goes 4 hops around it and still finishes inside the slice (58 µs).
+  - **Opera H (#4):** 16 slices on the authors' 108-rack topology. Twelve 100 KB flows finish in
+    89–94 µs over 2–5 hops, and 20 MB of bulk is spread two-hop to 16 intermediate racks. The
+    trace is 372 KiB; regeneration takes about 14 s and peaks at 663 MB.
+- Fixes found by H (a trace shorter than a cycle):
+  - `neverDirect` and `nextDirect` now read the full schedule (`model.js` `switchesAt`).
+  - Packet runs go 1 µs past the last step so its end snapshot exists. This was missing
+    before, so the "queues end empty" test could pass vacuously.
+  - Racks with nothing queued are left out of the trace.
+  - Large networks show only destinations with data in the rack panel.
+- Evidence:
+  - pytest: 163 pass.
+  - Node: 104 pass, including a test that the schedule reproduces every traced step and H's
+    never-direct and end-snapshot checks.
+  - Headless-Chrome screenshots of E, F, G, and H.
+- Left: Godwin's sign-off.

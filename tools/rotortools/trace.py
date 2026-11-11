@@ -389,7 +389,8 @@ def build_packet_trace(res, lay: "op.OperaLayout", slice_ns: int, reconfig_ns: i
         st["transfers"] = tr
         st["events"] = sorted(ev[k].values(), key=lambda e: (EVENT_TYPES.index(e["type"]), e["rack"], e["flow"]))
         st["throughput_active"] = sum(st["delivered"]) / capacity
-        st["pkt_queues"] = {"start": [q for q in pq_start[k] if q], "end": [q for q in pq_start[k + 1] if q]}
+        st["pkt_queues"] = {"start": [q for q in pq_start[k] if q and not _empty_snap(q)],
+                            "end": [q for q in pq_start[k + 1] if q and not _empty_snap(q)]}
     sched = op.to_schedule(lay, slice_ns, reconfig_ns)
     return {
         "format": FORMAT, "version": VERSION,
@@ -410,15 +411,22 @@ def build_packet_trace(res, lay: "op.OperaLayout", slice_ns: int, reconfig_ns: i
     }
 
 
+def _empty_snap(q: dict) -> bool:
+    """A rack with nothing queued anywhere: left out of pkt_queues (the viewer reads it as empty)."""
+    return not (any(any(c) for c in q["up"]) or any(q["nic"]) or any(q["down"]) or any(q["ll"])
+                or any(q["rl"]) or any(q["rn"]))
+
+
 def make_opera_packet_trace(lay: "op.OperaLayout", flows, slice_ns: int, reconfig_ns: int, n_steps: int,
                             lowlat_cutoff: int = 15_000_000, hosts_per_rack: int = 6, description: str = "",
                             stop_ns: int | None = None, **run_kw) -> tuple[dict, "object"]:
     """Run a small traced Opera packet simulation (NDP + RotorLB) and return (trace, result).
-    The simulation runs to `stop_ns` (default: the end of the last step)."""
+    The simulation runs to `stop_ns`, and at least 1 us past the last step so that the queue
+    snapshot at the end of the last step is taken."""
     import tempfile
     from rotortools.packet import run_packet
     routes = op.write_routes(lay, Path(tempfile.mkdtemp(prefix="routes_")))
-    stop = stop_ns if stop_ns is not None else n_steps * slice_ns
+    stop = max(stop_ns or 0, n_steps * slice_ns + 1_000)
     res = run_packet(op.to_schedule(lay, slice_ns, reconfig_ns), routes, flows, slice_ns, lay.n_slices,
                      f"{stop}ns", hosts_per_rack=hosts_per_rack, rlb=True, lowlat_cutoff=lowlat_cutoff,
                      trace=True, **run_kw)

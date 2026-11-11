@@ -318,5 +318,102 @@
     "text": "Every low-latency flow has finished; the 20 MB bulk flow is still running."
    }
   ]
+ },
+ {
+  "file": "opera/5-fig5.trace.json",
+  "title": "Opera E · The paper's Fig 5: indirect now, or direct later (schedule only)",
+  "summary": "Opera Fig 5 (Sec 3.2) on 8 racks and 4 rotor switches with 2 matchings each. Racks 0–7 are the paper's ToRs 1–8, S0–S3 its circuit switches 1–4, and m1/m2 its matchings A/B. The figure's exact matchings can't be read from the drawing, so this is a layout from our generator chosen so that everything the paper states about the figure holds.",
+  "watch": [
+   "Slice 4 is Fig 5a: S0 (switch 1) is reconfiguring and S1–S3 hold matching A. Racks 0 and 7 have no direct circuit, so low-latency traffic goes now on the red path of the figure: 0 → 5 on S3 (switch 4), then 5 → 7 on S1 (switch 2). Two hops: a 100% bandwidth tax.",
+   "Slice 8 is Fig 5b: S1–S3 hold matching B, and S1 (switch 2) connects racks 0 and 7 directly: the blue path. Bulk traffic waits for this circuit and crosses in one hop. (S1 holds matching B in slices 6–9, slice 9 being slice 1 of the next cycle, so the circuit is up from slice 6; slice 8 is the one where the whole network matches the drawing.)",
+   "Pick other pairs: every pair has a multi-hop path in every slice, and a direct circuit once per cycle."
+  ],
+  "tour": [
+   {
+    "label": "Slice 4: Fig 5a (indirect)",
+    "step": 3,
+    "rack": 0,
+    "dst": 7,
+    "text": "The path tool shows the figure's red path: 0 –S3→ 5 –S1→ 7 (ToR 1 → 6 → 8)."
+   },
+   {
+    "label": "Slice 8: Fig 5b (direct)",
+    "step": 7,
+    "rack": 0,
+    "dst": 7,
+    "text": "S1 now connects 0 and 7: the figure's blue one-hop path."
+   }
+  ]
+ },
+ {
+  "file": "opera/6-small-and-large.trace.json",
+  "title": "Opera F · Small and large flow from one host: indirect now vs circuits only",
+  "summary": "Packets on the Fig 5 layout. At the start of slice 4, host 0 (rack 0) starts a 100 KB flow and a 20 MB flow to the same host in rack 7. The 15 MB classifier makes the first low-latency (NDP) and the second bulk (RotorLB).",
+  "watch": [
+   "The 100 KB flow leaves at once on slice 4's expander path, the figure's red path 0 → 5 → 7 (ink arrows), and finishes in 89 µs.",
+   "The 20 MB flow never uses a multi-hop path. RotorLB sends it only one hop at a time over circuits that are up: from slice 5 to intermediate racks (aqua), which forward it on their own direct circuits later (orange), and straight to rack 7 (blue) only in slices 6, 7, 8, 9, 14, 15, 16, when a switch connects racks 0 and 7.",
+   "The FCT chart: the small flow is done within its first slices; the large one is still running at the end."
+  ],
+  "tour": [
+   {
+    "label": "Slice 4: small flow goes now",
+    "step": 3,
+    "rack": 0,
+    "dst": 7,
+    "text": "Ink arrows 0 → 5 → 7: the low-latency flow on the expander path."
+   },
+   {
+    "label": "Slice 6: bulk goes direct",
+    "step": 5,
+    "rack": 0,
+    "dst": 7,
+    "text": "A switch connects racks 0 and 7: the bulk flow crosses in one hop (blue)."
+   }
+  ]
+ },
+ {
+  "file": "opera/7-avoid-reconfiguring.trace.json",
+  "title": "Opera G · Packets avoid the reconfiguring switch",
+  "summary": "Packets on the Fig 5 layout. In slice 2, S2 directly connects racks 0 and 1, but S2 goes down for reconfiguration in the last 10 µs of the slice. A 60 KB low-latency flow from rack 0 to rack 1 starts at the beginning of that slice.",
+  "watch": [
+   "Opera's low-latency routing avoids the reconfiguring switch for the whole slice (Sec 4.1), so no packet is ever on a circuit when it goes down. The packets take this slice's 4-hop path (switches S0 → S3 → S0 → S3) instead of the dashed direct circuit next to them.",
+   "The cost is bandwidth: each byte crosses 4 circuits instead of 1. The flow still finishes inside the slice, in 58 µs.",
+   "Uncheck 'show traffic' to compare with the path tool's route for 0 → 1 in this slice."
+  ],
+  "tour": [
+   {
+    "label": "Slice 2: around S2",
+    "step": 1,
+    "rack": 0,
+    "dst": 1,
+    "text": "Dashed S2 has the 0–1 circuit; the ink arrows go 4 hops around it."
+   }
+  ]
+ },
+ {
+  "file": "opera/8-authors-108racks-packets.trace.json",
+  "title": "Opera H · A short packet trace on the authors' 108 racks",
+  "summary": "Packets on the authors' topology file (108 racks, 648 hosts, u = 6, 60.5 µs slices) for 16 slices: twelve 100 KB low-latency flows between random hosts (seed 7) and a 20 MB bulk flow from rack 0 to rack 107.",
+  "watch": [
+   "Every low-latency flow finishes within the window, in 89–94 µs, over paths of 2–5 hops (Opera: at most 5).",
+   "Rack 0's direct circuit to rack 107 is 98 slices away (Opera B), so in these 16 slices the 20 MB flow moves only two-hop: rack 0 sends to 16 intermediate racks, which hold it for their own circuits to 107.",
+   "To keep the file small, racks with nothing queued are left out of the trace; the rack panel shows them as empty."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: bulk starts",
+    "step": 0,
+    "rack": 0,
+    "dst": 107,
+    "text": "Rack 0 starts sending the bulk flow to intermediate racks (aqua); low-latency flows cross the expander (ink)."
+   },
+   {
+    "label": "Slice 16: FCTs",
+    "step": 15,
+    "rack": 0,
+    "dst": 107,
+    "text": "All twelve low-latency flows are done; the bulk flow is still running."
+   }
+  ]
  }
 ]

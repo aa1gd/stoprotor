@@ -461,6 +461,11 @@ docs/papers/                 # the PDFs
 3. a slice in which a packet's path avoids the reconfiguring switch;
 4. a short 108-rack trace.
 - **Accept when:** a human signs off.
+- **Progress (2026-11-11):** scenarios Opera E (Fig 5, schedule; deviation #17), F (100 KB and
+  20 MB from one host: expander now vs circuits only), G (packets go 4 hops around the
+  reconfiguring switch that holds their direct circuit), and H (16 slices of packets on the
+  authors' 108 racks). Every claim in their guides is computed and asserted. **Awaiting
+  sign-off.**
 
 ---
 

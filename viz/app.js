@@ -619,15 +619,21 @@ const PQLABEL = { ll: "low-latency, not yet sent (NDP)", rl: "bulk, local (Rotor
 
 function renderPktRack(v) {
   const r = state.rack;
-  $("rack-title").textContent = `Rack ${r} queues by destination (bytes)`;
+  $("rack-title").textContent = `Rack ${r} queues by destination (bytes)` +
+    (state.trace.meta.n_racks > 17 ? " — destinations with data only" : "");
   legend($("queue-legend"), ["ll", "rl", "rn"].map((k) => ({ color: PQ[k], label: PQLABEL[k] })));
   const pr = M.pktRack(v, r, state.which);
   const svg = $("rack-bars");
   clear(svg);
   if (!pr) { $("rack-rlb").innerHTML = `<p class="muted">No queue snapshot at this ${unit()} ${state.which}.</p>`; return; }
-  const rows = pr.rows.filter((row) => row.dst !== r);
+  let rows = pr.rows.filter((row) => row.dst !== r);
   const W = 440, H = 230, padL = 46, padB = 28, padT = 8;
   const empty = rows.every((row) => !row.ll && !row.rl && !row.rn);
+  // large networks: only the destinations with something queued (up to 24, largest first)
+  const big = rows.length > 16;
+  if (big) rows = rows.filter((row) => row.ll || row.rl || row.rn)
+    .sort((a, b) => (b.ll + b.rl + b.rn) - (a.ll + a.rl + a.rn)).slice(0, 24).sort((a, b) => a.dst - b.dst);
+  if (!rows.length) rows = [{ dst: "–", ll: 0, rl: 0, rn: 0 }];
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const nt = M.niceTicks(Math.max(1500, ...rows.flatMap((row) => [row.ll, row.rl, row.rn])));
   const y = (val) => H - padB - (val / nt.top) * (H - padB - padT);
