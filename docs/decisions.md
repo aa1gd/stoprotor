@@ -68,3 +68,9 @@ at random and keep the best of a few realizations by mean path length. Without t
 relabeled cyclic construction is a dihedral Cayley graph with diameter 17 at N = 108; with them, the
 path-length CDF equals the authors' topology file to 0.001 (Fig 4). For exact comparisons we import
 the authors' file instead (`opera.load_opera_sim`).
+
+## D12 (2026-11-10) — Packet mode: per-slice source routing, per-rack route files
+As in opera-sim (label-switched paths), the first ToR picks the path for the current slice and the
+packet carries it. Slice k's paths avoid the switch reconfiguring at the end of slice k. Each Rack
+loads only its own routes (`rotorsim-routes 1`, ~140 kB per rack at 108 racks) instead of every rack
+holding the full ~15 MB table.

@@ -13,6 +13,7 @@
 
 #include "events.h"
 #include "jsonl.h"
+#include "packetEngine.h"
 #include "policies.h"
 #include "rackContext.h"
 #include "schedule.h"
@@ -21,6 +22,7 @@
 #include <sst/core/link.h>
 
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,6 +47,19 @@ public:
         { "report_interval", "Bucket width for received-bytes output (by send time); 0 = one bucket", "0ps" },
         { "outdir", "If set, write <outdir>/rack<id>_rx.csv and rack<id>_summary.csv", "" },
         { "trace", "Write <outdir>/rack<id>.jsonl trace records (docs/trace-format.md)", "0" },
+        { "mode", "fluid (RotorNet fluid model) or packet (Opera packet model, design §7)", "fluid" },
+        { "hosts_per_rack", "Packet mode: hosts per rack", "6" },
+        { "host_rate", "Packet mode: host NIC / downlink rate", "10Gb/s" },
+        { "mtu", "Packet mode: max packet bytes", "1500" },
+        { "queue_bytes_ctrl", "Packet mode: per-port control queue limit (bytes)", "12000" },
+        { "queue_bytes_lowlat", "Packet mode: per-port low-latency queue limit (bytes; Opera Sec 4.2.1)", "12000" },
+        { "queue_bytes_bulk", "Packet mode: per-port bulk queue limit (bytes)", "1e18" },
+        { "host_prop", "Packet mode: host <-> ToR propagation delay", "0ns" },
+        { "slice", "Packet mode: Opera slice length (epsilon + r)", "0ns" },
+        { "n_slices", "Packet mode: slices per cycle", "1" },
+        { "routes_file", "Packet mode: this rack's 'rotorsim-routes 1' file", "" },
+        { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns>'", "" },
+        { "lowlat_cutoff", "Packet mode: flows smaller than this many bytes are low-latency (Opera: 15 MB)", "15000000" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
@@ -87,6 +102,8 @@ private:
     void onCircuit(CircuitEvent* ce, int uplink);
     void onData(DataEvent* de, int uplink);
     void sendProbes(const CircuitEvent* ce, int uplink);
+    void setupPacketMode(SST::Params& params);
+    void handleTimer(SST::Event* ev);
     void writeOutputs();
     void traceQueues(const char* type);
 
@@ -109,6 +126,14 @@ private:
     uint64_t slot_end_ps_   = UINT64_MAX; // same, for lockstep RECONFIGURING (slot end)
     int      end_reports_   = 0;
     json::Writer trace_;
+
+    // packet mode
+    bool                          packet_mode_ = false;
+    std::unique_ptr<PacketEngine> engine_;
+    SST::Link*                    timer_ = nullptr;
+    std::string                   flow_file_;
+    uint64_t                      lowlat_cutoff_ = 15'000'000;
+    int                           hosts_per_rack_ = 6;
 
     std::vector<double>              L_;
     std::vector<std::vector<double>> N_;
