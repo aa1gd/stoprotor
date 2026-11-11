@@ -8,6 +8,7 @@
 #include <sst/core/output.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace rotorsim {
@@ -21,6 +22,7 @@ public:
     virtual const Schedule& schedule() const = 0;
     virtual uint64_t        nowPs() const    = 0;
     virtual SST::Output&    out()            = 0;
+    virtual const std::string& outdir() const = 0; // "" = no file output
 
     // Fluid mode: bytes one circuit through switch `uplink` carries in one ACTIVE phase,
     // i.e. link_rate x (dwell - reconfig). (RotorLB.m's `linkcap`, in bytes.)

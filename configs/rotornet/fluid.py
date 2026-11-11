@@ -12,7 +12,7 @@ import sys
 import sst
 from rotortools.schedule import read_schedule
 
-BULK = {"direct": "rotorsim.DirectOnly"}
+BULK = {"direct": "rotorsim.DirectOnly", "rotorlb": "rotorsim.RotorLB"}
 LINK_LATENCY = "250ns"  # rack<->switch; 500 ns ToR-to-ToR (Opera Sec 5)
 
 p = argparse.ArgumentParser()

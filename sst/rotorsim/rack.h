@@ -71,6 +71,7 @@ public:
     const Schedule& schedule() const override { return schedule_; }
     uint64_t        nowPs() const override;
     SST::Output&    out() override { return getSimulationOutput(); }
+    const std::string& outdir() const override { return outdir_; }
     double          circuitBytes(int uplink) const override;
     std::vector<double>&              localQueue() override { return L_; }
     std::vector<std::vector<double>>& nonLocalQueue() override { return N_; }
@@ -94,6 +95,12 @@ private:
     std::vector<SST::Link*> uplinks_;
     TrafficSource* traffic_ = nullptr;
     BulkPolicy*    bulk_    = nullptr;
+
+    // Lockstep slot detection: count ACTIVE phase starts per instant across connected uplinks.
+    int      n_connected_uplinks_ = 0;
+    uint64_t slot_start_ps_       = UINT64_MAX;
+    int      slot_reports_        = 0;
+    std::vector<std::pair<int, int>> slot_circuits_;
 
     std::vector<double>              L_;
     std::vector<std::vector<double>> N_;

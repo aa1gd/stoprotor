@@ -271,3 +271,46 @@ Format:
 - **Fix found by the tests:** racks that receive nothing write header-only CSVs, so pandas
   needs explicit dtypes.
 - **Follow-ups:** next is P1.4 (RotorLB, matching `RotorLB.m` per cycle).
+
+## 2026-11-10 — P1.4 RotorLB (two-hop indirection with offer/accept)
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.4-rotorlb`
+- **Done:**
+  - `sst/rotorsim/rotorlbCore.{h,cc}`: an SST-free, line-by-line port of the authors'
+    `fairshare1.m` and the RotorLB.m allocation step.
+  - `rotorsim.RotorLB` bulk policy, in fluid mode and slot-synchronous (design §6). Each
+    slot it:
+    - merges last slot's two-hop arrivals;
+    - runs phase 1a (stored two-hop data) and phase 1b (direct);
+    - sends offers, then a joint allocation, then accepts, then indirect forwarding in
+      increasing peer order.
+  - `Rack` changes: lockstep slot-start detection (`onSlotStart`), per-original-source
+    accounting for second-hop data, and forwarding `finish()` to slots, because SST calls
+    `finish()` only on top-level components.
+  - New `DataEvent` kind `RLB_INDIRECT`.
+  - Delay histogram output (`rotorlb<r>_delay.csv`).
+  - Octave batch driver `tools/rotornet_ref/run_rotorlb16_batch.m`.
+- **Evidence:**
+  - **Fig 5 worked example reproduced exactly:** R1 accepts 0.25 for R3 and 0.75 for R4
+    (C++ unit test, part of `tests/rotorsim/run.sh`).
+  - **SST RotorLB vs. the authors' unmodified RotorLB.m** on the crossover16 matchings over
+    6 cycles, for 15 demand matrices: saturated uniform, 3 permutations, the authors'
+    density sweep (1–231 heavy flows), and finite draining demands. The worst per-cycle
+    difference is **6.9e-11** (target: 1%). This includes the permutation oscillation
+    0.398, 0.453, 0.516, 0.578, 0.500, 0.422.
+  - Delivery bound: with 64 racks and 8 switches (N_m = 8), and at 256 racks, every
+    two-hop byte arrives 1 to 8 slots after its first hop, which is within N_m + 1 slots.
+    Only rounding dust below 1e-6 is later.
+  - Byte conservation holds to < 1e-12.
+  - RotorLB on permutation traffic is more than 6× one-hop. On uniform traffic it is
+    identical to one-hop and needs no indirection.
+  - 256 racks with RotorLB: 4 cycles take about 13 s and 1.3 GB.
+- **Findings:**
+  - **The authors' RotorLB.m can loop forever.** A floating-point residue in a sender's
+    capacity is re-offered endlessly, which we reproduced under Octave. We fixed it by
+    treating residual capacity below `tol` as 0, plus an iteration guard (deviation #5).
+    Identical results wherever the original terminates.
+  - **Memory:** the first version of the delay bookkeeping (a dense 256×256 grid of
+    `std::deque` per rack) hit the 8 GB container cap. The cap killed the run safely; the
+    bookkeeping is now sparse.
+- **Follow-ups:** next is P1.5 (trace output for the visualizer).

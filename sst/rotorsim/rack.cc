@@ -2,6 +2,8 @@
 
 #include <sst/core/unitAlgebra.h>
 
+#include <algorithm>
+#include <climits>
 #include <fstream>
 #include <numeric>
 #include <string>
@@ -47,6 +49,7 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
         if ( !isPortConnected(name) ) continue;
         uplinks_[s] = configureLink(name, getTimeConverter("1ps"),
             new SST::Event::Handler<Rack, &Rack::handleUplink, int>(this, s));
+        n_connected_uplinks_++;
     }
 
     RackContext* ctx = this;
@@ -129,14 +132,33 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
         getSimulationOutput().output("t=%" PRIu64 " ps  rack %d uplink %d: %s peer %d\n", nowPs(), id_, uplink,
             toString(ce->circuitState()), ce->peer);
 
-    if ( ce->circuitState() != CircuitState::ACTIVE || ce->peer < 0 ) {
-        bulk_->onCircuitDown(uplink);
-        return;
+    const bool up = ce->circuitState() == CircuitState::ACTIVE && ce->peer >= 0;
+    if ( up ) {
+        n_circuits_up_++;
+        stat_circuits_up_->addData(1);
+        if ( probes_ ) sendProbes(ce, uplink);
+        bulk_->onCircuitUp(uplink, ce->peer, ce->until_ps);
     }
-    n_circuits_up_++;
-    stat_circuits_up_->addData(1);
-    if ( probes_ ) sendProbes(ce, uplink);
-    bulk_->onCircuitUp(uplink, ce->peer, ce->until_ps);
+    else {
+        bulk_->onCircuitDown(uplink);
+    }
+
+    // Lockstep slot start: every connected switch announced an ACTIVE phase (with or without a
+    // peer for this rack) beginning at the same instant -> one onSlotStart() for the policy.
+    if ( ce->circuitState() == CircuitState::ACTIVE ) {
+        if ( p.start_ps != slot_start_ps_ ) {
+            slot_start_ps_ = p.start_ps;
+            slot_reports_  = 0;
+            slot_circuits_.clear();
+        }
+        slot_reports_++;
+        if ( up ) slot_circuits_.emplace_back(uplink, ce->peer);
+        if ( slot_reports_ == n_connected_uplinks_ ) {
+            std::sort(slot_circuits_.begin(), slot_circuits_.end(),
+                [](const auto& a, const auto& b) { return a.second < b.second; });
+            bulk_->onSlotStart(slot_circuits_);
+        }
+    }
 }
 
 void
@@ -171,7 +193,10 @@ Rack::onData(DataEvent* de, int uplink)
     if ( de->dst_rack == id_ && de->kind == DataEvent::DATA ) {
         rx_data_ += de->bytes;
         const uint64_t interval = report_ps_ ? de->created_ps / report_ps_ : 0;
-        rx_by_interval_src_[{ interval, de->src_rack }] += de->bytes;
+        if ( de->vec.empty() ) rx_by_interval_src_[{ interval, de->src_rack }] += de->bytes;
+        else // second hop of two-hop traffic: vec[original source] = bytes
+            for ( size_t s = 0; s < de->vec.size(); s++ )
+                if ( de->vec[s] != 0 ) rx_by_interval_src_[{ interval, static_cast<int>(s) }] += de->vec[s];
         if ( verbose_ )
             getSimulationOutput().output("t=%" PRIu64 " ps  rack %d: %.0f B from rack %d via switch %d\n", nowPs(),
                 id_, de->bytes, de->src_rack, uplink);
@@ -210,6 +235,10 @@ Rack::writeOutputs()
 void
 Rack::finish()
 {
+    // SST only calls finish() on top-level components; forward it to our slots first so
+    // they can flush state into the rack's queues before we write outputs.
+    if ( traffic_ ) traffic_->finish();
+    bulk_->finish();
     writeOutputs();
     std::string from;
     for ( auto& [src, n] : probes_from_ )

@@ -44,6 +44,17 @@ class FluidResult:
     rx: pd.DataFrame          # columns: rack (receiver), interval (cycle), src, bytes
     summary: pd.DataFrame     # one row per rack: injected, tx_data, rx_data, queued_*
     stdout: str
+    delay: pd.Series | None = None  # RotorLB only: bytes by slots from first to second hop
+    _n_m: int = 1
+
+    @property
+    def circuit_bytes(self) -> float:
+        """Bytes one circuit carries per slot: rate x (dwell - reconfig)."""
+        return self.link_rate_bps / 8 * self.cycle_s / self.n_m * self.duty
+
+    @property
+    def n_m(self) -> int:
+        return self._n_m
 
     @property
     def capacity_bytes_per_cycle(self) -> float:
@@ -95,7 +106,7 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
         demand_path = Path(demand)
     outdir = work / "out"
     outdir.mkdir(exist_ok=True)
-    for old in outdir.glob("rack*.csv"):
+    for old in [*outdir.glob("rack*.csv"), *outdir.glob("rotorlb*.csv")]:
         old.unlink()
 
     opts = (f"--schedule {sched_path} --demand {demand_path} --cycles {cycles} "
@@ -112,9 +123,15 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
                     for f in sorted(outdir.glob("rack*_rx.csv"))], ignore_index=True)
     summary = pd.concat([pd.read_csv(f) for f in sorted(outdir.glob("rack*_summary.csv"))],
                         ignore_index=True)
+    delay = None
+    delay_files = sorted(outdir.glob("rotorlb*_delay.csv"))
+    if delay_files:
+        delay = (pd.concat([pd.read_csv(f, dtype={"delay_slots": "int64", "bytes": "float64"})
+                            for f in delay_files])
+                 .groupby("delay_slots")["bytes"].sum())
     sw0 = sched.switches[0]
     return FluidResult(
         n_racks=sched.n_racks, n_switches=len(sched.switches), cycles=cycles,
         cycle_s=sw0.dwell_ns * len(sw0.matchings) * 1e-9,
         duty=(sw0.dwell_ns - sw0.reconfig_ns) / sw0.dwell_ns, link_rate_bps=link_rate_bps,
-        rx=rx, summary=summary, stdout=proc.stdout)
+        rx=rx, summary=summary, stdout=proc.stdout, delay=delay, _n_m=len(sw0.matchings))
