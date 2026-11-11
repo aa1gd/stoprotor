@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.3 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.4 done |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -236,7 +236,7 @@ docs/papers/                 # the PDFs
   is about `1/(N_R−1)` of the uniform case, which is the one-hop weakness the paper
   describes.
 
-### ☐ 1.4 RotorLB (two-hop indirection with offer and accept)
+### ☑ 1.4 RotorLB (two-hop indirection with offer and accept)
 - **Deliverables:** Algorithm 1 phases 1–3 in `Rack`: priority order (stored non-local,
   then local direct, then new indirect), offer and accept exchange through the circuit,
   fair-share allocation, and the accept limit that bounds delivery to `N_m + 1` slots.

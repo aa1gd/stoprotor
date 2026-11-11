@@ -167,6 +167,15 @@ Goal: per-cycle equivalence with `RotorLB.m` (the authors' reference; RotorNet A
 - **Determinism.** The fluid sweeps iterate racks, peers, and destinations in index
   order, in the same order as the reference loops. Floating-point tolerance matches the
   reference's `tol = 1e-8` rounding.
+- **One deliberate deviation (step 1.4).** Residual sender capacity below `tol` counts as 0
+  in the allocation loop. This fixes an infinite loop in `RotorLB.m` (deviation #5). On
+  every case where the reference terminates, the results are identical.
+- **Measured equivalence (step 1.4).** Across 15 demand matrices (saturated and draining,
+  binary and real-valued), SST matches the unmodified `RotorLB.m` per cycle within 7e-11.
+- **Delivery-delay statistics.** `RotorLB` drains each `N[src][dst]` FIFO by first-hop
+  slot and writes `rotorlb<r>_delay.csv`, a histogram of slots from first hop to delivery,
+  used for RotorNet Fig 9. Per-pair queues are stored sparsely, because a dense
+  N×N `std::deque` grid needs about 10 GB at 256 racks.
 
 ## 7. Packet mode (Opera; detailed in Phase 3)
 
