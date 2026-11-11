@@ -102,3 +102,21 @@ exactly (202/202 flows), so re-running would spend hours of laptop time to regen
 numbers. Our runs use the authors' own flow files, so every flow in our output has a counterpart
 in theirs. Statistics follow their `plotter.m` (mean at 1% load, 99th percentile otherwise,
 `sorted[round(p·n)]`, `rotortools.fctstats`).
+
+## D16 (2026-11-11) — Opera visualizer: the schedule first, and the viewer computes paths
+PLAN 4.1 is built in two stages. Stage A (this decision) needs only the schedule:
+- slices;
+- the reconfiguring switch;
+- the expander of the other u − 1 switches;
+- the path tool, with the current shortest path and the next direct circuit.
+
+Stage B adds packet-level traffic from SST (low-latency packets, NDP trims and NACKs, bulk sends,
+per-class queues). It needs new trace events in `PacketEngine`.
+
+The viewer computes paths in JavaScript instead of reading them from the trace. With 108 racks,
+the routes for every pair and slice would add about 1.3M entries to the trace. The BFS uses the
+same tie-breaking as `rotortools.opera.routes_bfs`, and small traces embed `routes` so a test
+checks the two against each other. For the authors' 108-rack file, the simulator uses the
+authors' label-switched paths, not our BFS. So in large traces the path tool shows **a**
+shortest path, which may differ from the authors' choice among equal-length paths.
+

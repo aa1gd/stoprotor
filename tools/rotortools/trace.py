@@ -6,9 +6,15 @@ Simulation components write JSON lines (out/rack<r>.jsonl, out/switch<s>.jsonl) 
 trace=1. `build_trace()` merges them into one slot-indexed document. A step is one RotorNet
 matching slot.
 
+Opera (PLAN 4.1): `make_opera_trace()` writes one step per topology slice from the schedule alone
+(mode "schedule": which switch reconfigures, the expander of the other u - 1, and, for small
+networks, the BFS low-latency routes as a reference for the viewer's path tool).
+
 CLI (inside the container):
     python3 -m rotortools.trace --racks 8 --switches 4 --demand permutation:1 \
         --bulk rotorlb --cycles 3 -o trace.json
+    python3 -m rotortools.trace --opera --racks 8 --switches 4 --seed 1 -o opera8.json
+    python3 -m rotortools.trace --opera-sim -o opera108.json      # the authors' 108-rack file
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ import numpy as np
 
 from rotortools import __version__
 from rotortools import demand as dm
+from rotortools import opera as op
 from rotortools import topology as tp
 from rotortools.fluid import FluidResult, run_fluid
 from rotortools.schedule import Schedule
@@ -173,8 +180,58 @@ def make_trace(n_racks: int | None, n_switches: int | None, demand: str, bulk: s
     return build_trace(res, sched, desc, d)
 
 
+ROUTES_MAX_RACKS = 16      # embed per-slice routes only for small traces (n^2 entries per slice)
+
+
+def make_opera_trace(lay: "op.OperaLayout", slice_ns: int, reconfig_ns: int, cycles: int = 1,
+                     description: str = "", link_rate_bps: float = 10e9) -> dict:
+    """Schedule-only Opera trace (PLAN 4.1): one step per slice. In slice k every switch holds
+    matching `lay.matching_index(s, k)`; the switch `lay.reconfiguring_after(k)` is marked
+    RECONFIGURING: its circuits are up until `t_active_end_ns` and go down for the last
+    `reconfig_ns`, so low-latency routing avoids it for the whole slice (Opera Sec 4.1)."""
+    n, u, ns = lay.n_racks, lay.n_switches, lay.n_slices
+    sched = op.to_schedule(lay, slice_ns, reconfig_ns)
+    routes = op.routes_bfs(lay) if n <= ROUTES_MAX_RACKS else None
+    steps = []
+    for k in range(cycles * ns):
+        kk = k % ns
+        sws = []
+        for s in range(u):
+            m = lay.matching_index(s, kk)
+            peer = lay.per_switch[s][m]
+            sws.append({"id": s, "state": "RECONFIGURING" if s == lay.reconfiguring_after(kk) else "ACTIVE",
+                        "matching": m, "pairs": [[a, b] for a, b in enumerate(peer) if b > a]})
+        st = {"index": k, "cycle": k // ns, "slot_in_cycle": kk,
+              "t_start_ns": k * slice_ns, "t_active_end_ns": (k + 1) * slice_ns - reconfig_ns,
+              "t_end_ns": (k + 1) * slice_ns, "switches": sws, "transfers": [], "rlb": [], "drops": [],
+              "queues": {"start": [], "end": []}, "delivered": [0.0] * n, "throughput_active": 0.0}
+        if routes is not None:
+            st["routes"] = [{"src": a, "dst": b, "hops": hops} for (a, b), hops in sorted(routes[kk].items())]
+        steps.append(st)
+    return {
+        "format": FORMAT, "version": VERSION,
+        "meta": {
+            "network": "opera", "mode": "schedule", "step": "slice",
+            "description": description, "generator": f"rotortools {__version__}",
+            "n_racks": n, "n_switches": u, "n_m": ns, "cycles": cycles,
+            "slot_ns": slice_ns, "reconfig_ns": reconfig_ns, "link_rate_bps": link_rate_bps,
+            "circuit_bytes": link_rate_bps / 8 * (slice_ns - reconfig_ns) * 1e-9,
+            "bulk": "rotorlb", "units": "bytes",
+        },
+        "schedule": {"switches": [
+            {"id": s, "dwell_ns": sw.dwell_ns, "reconfig_ns": sw.reconfig_ns, "offset_ns": sw.offset_ns,
+             "matchings": sw.matchings} for s, sw in enumerate(sched.switches)]},
+        "demand": None,
+        "steps": steps,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Simulate a small RotorNet and write a visualizer trace.")
+    p = argparse.ArgumentParser(description="Simulate a small RotorNet, or lay out an Opera schedule, "
+                                            "and write a visualizer trace.")
+    p.add_argument("--opera", action="store_true", help="Opera slice schedule from our generator (D11)")
+    p.add_argument("--opera-sim", action="store_true",
+                   help="Opera slice schedule from the authors' 108-rack topology file (its 60.5 us timing)")
     p.add_argument("--racks", type=int)
     p.add_argument("--switches", type=int)
     p.add_argument("--crossover16", action="store_true")
@@ -183,20 +240,42 @@ def main(argv: list[str] | None = None) -> None:
                    help="uniform | permutation[:shift] | random:<n_flows>:<seed> | file:<csv>")
     p.add_argument("--amount", type=float, default=3.0, help="demand per pair, in circuit-slots")
     p.add_argument("--bulk", choices=["direct", "rotorlb"], default="rotorlb")
-    p.add_argument("--cycles", type=int, default=3)
+    p.add_argument("--cycles", type=int, help="cycles to show (default: 3 for RotorNet, 1 for Opera)")
     p.add_argument("--slot-ns", type=int, default=100_000)
     p.add_argument("--reconfig-ns", type=int, default=10_000)
     p.add_argument("--description", default="")
     p.add_argument("-o", "--output", required=True)
     a = p.parse_args(argv)
+    if a.opera_sim:
+        from rotortools.workloads import opera_sim_dir
+        from rotortools.operasim import OPERA_TOPOLOGY
+        lay, _ = op.load_opera_sim(opera_sim_dir() / OPERA_TOPOLOGY)
+        tr = make_opera_trace(lay, int(round(lay.timing_ns["slice_ns"])), int(round(lay.timing_ns["r_ns"])),
+                              a.cycles or 1,
+                              a.description or "The authors' Opera topology file: 108 racks, u = 6, 60.5 us slices")
+        _write(tr, a.output)
+        return
+    if a.opera:
+        if not (a.racks and a.switches):
+            p.error("--opera needs --racks and --switches")
+        lay = op.opera_layout(a.racks, a.switches, a.seed if a.seed is not None else 1)
+        tr = make_opera_trace(lay, a.slot_ns, a.reconfig_ns, a.cycles or 1,
+                              a.description or f"Opera, {a.racks} racks, u = {a.switches}, seed "
+                              f"{a.seed if a.seed is not None else 1}, {a.slot_ns / 1000:g} us slices")
+        _write(tr, a.output)
+        return
     if not a.crossover16 and not (a.racks and a.switches):
         p.error("--racks and --switches are required unless --crossover16")
-    tr = make_trace(a.racks, a.switches, a.demand, a.bulk, a.cycles, a.slot_ns, a.reconfig_ns,
+    tr = make_trace(a.racks, a.switches, a.demand, a.bulk, a.cycles or 3, a.slot_ns, a.reconfig_ns,
                     a.amount, a.crossover16, a.seed, a.description)
+    _write(tr, a.output)
+
+
+def _write(tr: dict, output: str) -> None:
     validate(tr)
-    Path(a.output).write_text(json.dumps(tr, separators=(",", ":")))
-    print(f"wrote {a.output}: {len(tr['steps'])} steps, "
-          f"{Path(a.output).stat().st_size / 1024:.1f} KiB (schema v{VERSION} valid)")
+    Path(output).write_text(json.dumps(tr, separators=(",", ":")))
+    print(f"wrote {output}: {len(tr['steps'])} steps, "
+          f"{Path(output).stat().st_size / 1024:.1f} KiB (schema v{VERSION} valid)")
 
 
 if __name__ == "__main__":

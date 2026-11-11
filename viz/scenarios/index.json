@@ -156,5 +156,56 @@
    "Everything drains by slot 5."
   ],
   "tour": []
+ },
+ {
+  "file": "opera/1-slices-8racks.trace.json",
+  "title": "Opera A · Slices of an 8-rack Opera (schedule only)",
+  "summary": "8 racks, u = 4 rotor switches with 2 matchings each, 100 µs slices (our generator, seed 1); 2 cycles of 8 slices. The switches reconfigure one at a time, offset by one slice (Opera Fig 6), so in every slice the other 3 form an expander that carries low-latency traffic.",
+  "watch": [
+   "Exactly one switch is dashed in every slice: it reconfigures in the last 10 µs of the slice, so low-latency paths avoid it for the whole slice (the purple path never uses a dashed chord).",
+   "Step through slices with the same source and destination: the low-latency path changes every slice, while the direct circuit appears once per cycle (the 'next direct circuit' countdown).",
+   "The timeline shows the expander's path length per slice: 1.7–2.3 hops on average over all rack pairs, never more than 5."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: path avoids S1",
+    "step": 0,
+    "rack": 0,
+    "text": "Rack 0 to 5 takes 2 hops via S2 and S0; the direct 0–5 circuit comes in 2 slices on S2.",
+    "dst": 5
+   },
+   {
+    "label": "Slice 3: direct circuit",
+    "step": 2,
+    "rack": 0,
+    "text": "Now S2 connects 0 and 5 directly: the path is 1 hop. Bulk traffic for 0→5 would go now.",
+    "dst": 5
+   }
+  ]
+ },
+ {
+  "file": "opera/2-authors-108racks.trace.json",
+  "title": "Opera B · The authors' 108-rack Opera (schedule only)",
+  "summary": "The authors' topology file (opera-sim dynexp_N=108_k=12_1path): 108 racks, u = 6 switches with 18 matchings each, 60.5 µs slices, one 6.534 ms cycle of 108 slices.",
+  "watch": [
+   "Mean path length is 3.05–3.17 hops in every slice and never exceeds 5 (Opera Fig 4; Sec 4.1: 'worst case 5 hops').",
+   "Pick a far rack pair: the direct circuit can be most of a cycle away (from rack 0, up to 102 of 108 slices), which is why bulk traffic, not low-latency traffic, waits for it."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: 4 hops now",
+    "step": 0,
+    "rack": 0,
+    "dst": 107,
+    "text": "Rack 0 to rack 107 takes a 4-hop expander path in this slice; their direct circuit (S2) is 98 slices (5.9 ms) away."
+   },
+   {
+    "label": "Slice 3: a different path",
+    "step": 2,
+    "rack": 0,
+    "dst": 107,
+    "text": "Two slices later the expander has changed: the path is now 3 hops through different racks and switches."
+   }
+  ]
  }
 ]

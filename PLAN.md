@@ -442,6 +442,11 @@ docs/papers/                 # the PDFs
   displayed.
 - **Accept when:** the Phase 2 checks pass on Opera traces, and RotorNet traces still
   render.
+- **Progress (2026-11-11), stage A of 2 (D16):** slice stepping, the reconfiguring switch,
+  the expander, the path tool (current path plus the next direct circuit), and a path-length
+  timeline, from schedule-only traces (`rotortools.trace --opera` / `--opera-sim`). Still to do
+  (stage B, needs packet tracing in SST): low-latency packets, NDP trims and NACKs, bulk via
+  RotorLB, per-class rack queues, and the FCT chart with the 15 MB classifier.
 
 ### ☐ 4.2 Opera teaching scenarios
 1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect

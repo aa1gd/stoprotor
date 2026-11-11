@@ -14,7 +14,7 @@
                    "link_rate_bps", "circuit_bytes", "bulk", "units"],
       "properties": {
         "network": { "enum": ["rotornet", "opera", "stoprotor"] },
-        "mode": { "enum": ["fluid", "packet"] },
+        "mode": { "enum": ["fluid", "packet", "schedule"], "description": "schedule = no traffic, only the circuit schedule (Opera slices, PLAN 4.1)." },
         "step": { "enum": ["slot", "slice"], "description": "What one step is: a RotorNet matching slot or an Opera topology slice." },
         "description": { "type": "string" },
         "generator": { "type": "string" },
@@ -149,7 +149,17 @@
           "additionalProperties": false
         },
         "delivered": { "type": "array", "items": { "$ref": "#/$defs/bytes" } },
-        "throughput_active": { "type": "number", "minimum": 0 }
+        "throughput_active": { "type": "number", "minimum": 0 },
+        "routes": {
+          "description": "Optional (Opera, small networks): the low-latency route of every rack pair in this slice, as the rotor switch of each hop (rotortools.opera.routes_bfs).",
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["src", "dst", "hops"],
+            "properties": { "src": { "$ref": "#/$defs/index" }, "dst": { "$ref": "#/$defs/index" },
+                            "hops": { "type": "array", "items": { "$ref": "#/$defs/index" } } },
+            "additionalProperties": false
+          }
+        }
       },
       "additionalProperties": false
     },

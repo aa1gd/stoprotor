@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 /* rotorsim visualizer. Palette: dataviz reference categorical slots 1-3 (light), validated. */
 :root {
   --surface: #fcfcfb;
@@ -113,3 +114,15 @@ svg text { font-family: inherit; fill: var(--ink); }
   main { grid-template-columns: 1fr; grid-template-areas: "net" "side" "time" "table"; }
   .charts { grid-template-columns: 1fr; }
 }
+
+/* Opera (PLAN 4.1) */
+.circuit.reconf { stroke: #c98500; stroke-dasharray: 5 4; }
+.circuit.faint { stroke-width: 1; opacity: 0.55; }
+.path-seg { fill: none; stroke: #6250d6; stroke-linecap: round; }
+.path-label { font-size: 11px; font-weight: 600; fill: #3f32a0; text-anchor: middle; dominant-baseline: central; }
+.rack-node.dst circle { stroke: #6250d6; stroke-width: 3; }
+.rack-node.on-path circle { fill: #ecebfb; }
+.path-pick { display: flex; gap: 14px; flex-wrap: wrap; }
+#path-info p { margin: 6px 0; }
+.hops { font-family: ui-monospace, monospace; }
+tr.current td { background: #f1f0fb; }

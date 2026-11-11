@@ -70,17 +70,114 @@ export function stepView(trace, k) {
   };
 }
 
+// ---- Opera (PLAN 4.1): slices, the expander, and the path tool ---------------------------
+/** True for traces stepped by Opera topology slice rather than RotorNet slot. */
+export const isSliceTrace = (trace) => trace.meta.step === "slice";
+/** True when the trace has the schedule only (no traffic, queues, or transfers). */
+export const isScheduleOnly = (trace) => trace.meta.mode === "schedule";
+
+/** The switch whose circuits go down at the end of this step (Opera: one per slice), or -1. */
+export function reconfiguringSwitch(view) {
+  const sw = view.switches.find((w) => w.state === "RECONFIGURING");
+  return sw ? sw.id : -1;
+}
+
+/** Neighbours in this step's low-latency routing graph: the circuits of every switch that is
+ *  not reconfiguring (Opera Sec 4.1), listed per rack in increasing switch id. */
+export function sliceNeighbours(view, n) {
+  const nbrs = Array.from({ length: n }, () => []);
+  const sws = [...view.switches].sort((a, b) => a.id - b.id);
+  for (const sw of sws) {
+    if (sw.state === "RECONFIGURING") continue;
+    for (const [a, b] of sw.pairs) { nbrs[a].push([sw.id, b]); nbrs[b].push([sw.id, a]); }
+  }
+  for (const list of nbrs) list.sort((x, y) => x[0] - y[0]);
+  return nbrs;
+}
+
+/** Breadth-first search from `src` with the same tie-breaking as rotortools.opera.routes_bfs
+ *  (frontier in discovery order, neighbours by increasing switch id). Returns prev[y] = [x, switch]. */
+function bfs(nbrs, src) {
+  const prev = new Array(nbrs.length).fill(undefined);
+  prev[src] = null;
+  let frontier = [src];
+  while (frontier.length) {
+    const next = [];
+    for (const x of frontier)
+      for (const [s, y] of nbrs[x])
+        if (prev[y] === undefined) { prev[y] = [x, s]; next.push(y); }
+    frontier = next;
+  }
+  return prev;
+}
+
+/** Shortest low-latency path src -> dst in this step: { racks: [src, ..., dst], hops: [switch per
+ *  hop] }, or null if dst is unreachable. */
+export function slicePath(view, n, src, dst) {
+  const prev = bfs(sliceNeighbours(view, n), src);
+  if (prev[dst] === undefined) return null;
+  const racks = [dst], hops = [];
+  for (let y = dst; prev[y] !== null; y = prev[y][0]) { hops.push(prev[y][1]); racks.push(prev[y][0]); }
+  return { racks: racks.reverse(), hops: hops.reverse() };
+}
+
+/** Hop counts from every source in this step: { mean, max, hist: {hops: pairs} } over ordered pairs. */
+export function pathLengths(view, n) {
+  const nbrs = sliceNeighbours(view, n);
+  const hist = {};
+  let total = 0, count = 0, max = 0;
+  for (let s = 0; s < n; s++) {
+    const dist = new Array(n).fill(-1);
+    dist[s] = 0;
+    let frontier = [s];
+    while (frontier.length) {
+      const next = [];
+      for (const x of frontier) for (const [, y] of nbrs[x]) if (dist[y] < 0) { dist[y] = dist[x] + 1; next.push(y); }
+      frontier = next;
+    }
+    for (let d = 0; d < n; d++) {
+      if (d === s) continue;
+      const h = dist[d];
+      hist[h] = (hist[h] || 0) + 1;
+      if (h > 0) { total += h; count++; max = Math.max(max, h); }
+    }
+  }
+  return { mean: count ? total / count : 0, max, hist };
+}
+
+/** The next step (this one included) in which some switch directly connects a and b. Bulk can
+ *  use a reconfiguring switch's circuit until it goes down, so every state counts. Beyond the
+ *  last step the schedule repeats with period meta.n_m. Returns { step, switch, ahead } or null. */
+export function nextDirect(trace, k, a, b) {
+  const period = trace.meta.n_m || trace.steps.length;
+  for (let j = k; j < k + period; j++) {
+    const st = trace.steps[j < trace.steps.length ? j : j % period];
+    if (!st) continue;
+    for (const sw of st.switches)
+      if (sw.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))
+        return { step: j, switch: sw.id, ahead: j - k };
+  }
+  return null;
+}
+
 /** Per-step series for the timeline charts. */
 export function series(trace) {
+  const slices = isSliceTrace(trace);
   return trace.steps.map((st, i) => {
     const end = st.queues.end;
-    return {
+    const out = {
       index: i,
       throughput: st.throughput_active ?? 0,
       delivered: sum(st.delivered),
       local: sum(end.map((q) => sum(q.L))),
       twoHop: sum(end.map((q) => sum(q.N.map(sum)) + (q.H ? sum(q.H.map(sum)) : 0))),
     };
+    if (slices) {
+      const pl = pathLengths({ switches: st.switches }, trace.meta.n_racks);
+      out.pathMean = pl.mean;
+      out.pathMax = pl.max;
+    }
+    return out;
   });
 }
 

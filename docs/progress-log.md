@@ -583,3 +583,27 @@ Format:
   - **Optional:** a longer Fig 7 run at high load to get bulk statistics without window bias
     (about 3 h per load for 10 s of arrivals).
 
+## 2026-11-11 — P4.1 Opera visualizer, stage A (schedule; PR open for sign-off)
+- Author/session: Godwin (Claude Code), overnight.
+- Done:
+  - `rotortools.trace.make_opera_trace` and the CLI `--opera` / `--opera-sim` write one step
+    per slice (mode `schedule`). Exactly one switch is `RECONFIGURING` per slice; small traces
+    embed the BFS routes.
+  - Viewer (`viz/model.js`): `slicePath` (BFS with the simulator's tie-breaking),
+    `nextDirect`, `pathLengths`, and slice-aware series.
+  - Viewer (`viz/app.js`): slice clock; reconfiguring circuits dashed; path tool panel and
+    overlay (click sets the source, shift-click sets the destination); a routes table as the
+    table view; a path-length timeline; and a large-network layout (108 racks).
+  - Two scenarios: an 8-rack Opera (u = 4) and the authors' 108-rack file.
+- Evidence:
+  - Node: 35 viz tests pass. The JS path equals the simulator's routes for all 56 pairs in all
+    16 slices, never uses the reconfiguring switch, and every hop is an up circuit.
+    `nextDirect` is the first slice with the circuit.
+  - pytest: the trace's matchings and up/down states equal the rotorsim schedule at mid-slice
+    and in the last r of each slice. The authors' 108-rack trace validates (406 KiB).
+  - Headless-Chrome screenshots of both Opera scenarios and a RotorNet scenario
+    (unchanged).
+  - 108-rack path length: mean 3.05–3.17 hops per slice, max 5 (the paper says worst case
+    5).
+- Left: stage B (packet tracing) and Godwin's sign-off on the look.
+

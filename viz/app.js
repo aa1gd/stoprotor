@@ -4,6 +4,7 @@ import * as M from "./model.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const COLOR = { direct: "#2a78d6", second_hop: "#eb6834", indirect: "#1baf7a" };
+const PATH = "#6250d6";      // Opera path tool (categorical slot 7: unused by transfer kinds)
 const QCOLOR = { L: COLOR.direct, N: COLOR.second_hop, H: COLOR.indirect };
 const QLABEL = {
   L: "L: local, waiting for a circuit",
@@ -12,7 +13,7 @@ const QLABEL = {
 };
 
 const $ = (id) => document.getElementById(id);
-const state = { trace: null, series: null, k: 0, rack: 0, which: "start", timer: null, name: "",
+const state = { trace: null, series: null, k: 0, rack: 0, dst: 1, which: "start", timer: null, name: "",
                 kinds: new Set(M.KINDS), focus: false, scenarios: [], scenario: null };
 
 // ---------------------------------------------------------------------------------- helpers
@@ -25,6 +26,7 @@ function el(tag, attrs = {}, parent = null, text = null) {
 }
 const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
 const circuitBytes = () => state.trace.meta.circuit_bytes;
+const unit = () => (M.isSliceTrace(state.trace) ? "slice" : "slot");
 const fmtB = (b) => `${M.fmtBytes(b)} (${M.fmtCS(b, circuitBytes())})`;
 
 const tip = $("tooltip");
@@ -93,6 +95,31 @@ function setTrace(trace, name) {
   const params = new URLSearchParams(location.search);
   state.k = Math.min(trace.steps.length - 1, Math.max(0, parseInt(params.get("step") || "0", 10) || 0));
   state.rack = Math.min(trace.meta.n_racks - 1, Math.max(0, parseInt(params.get("rack") || "0", 10) || 0));
+  const nR = trace.meta.n_racks;
+  state.dst = Math.min(nR - 1, Math.max(0, parseInt(params.get("dst") ?? String(nR - 1), 10) || 0));
+  if (state.dst === state.rack) state.dst = (state.rack + 1) % nR;
+  const slices = M.isSliceTrace(trace), schedOnly = M.isScheduleOnly(trace);
+  $("path-panel").hidden = !slices;
+  $("rack-panel").hidden = schedOnly;
+  $("fig-queued").hidden = schedOnly;
+  $("kind-legend").hidden = schedOnly;
+  $("focus-label").hidden = schedOnly;
+  const u = slices ? "slice" : "slot";
+  $("net-hint").textContent = slices
+    ? `Gray chords = circuits up this ${u} (label = rotor switch); dashed = the switch that reconfigures at the end of the ${u}. ` +
+      `Purple = the low-latency path (click a rack: source; shift-click: destination).`
+    : "Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).";
+  for (const o of $("speed").options) o.textContent = `${o.value} ${u}${o.value === "1" || o.value === "0.5" ? "" : "s"}/s`;
+  for (const id of ["path-src", "path-dst"]) {
+    const sel = $(id);
+    clear(sel);
+    for (let r = 0; r < nR; r++) {
+      const o = document.createElement("option");
+      o.value = String(r);
+      o.textContent = String(r);
+      sel.appendChild(o);
+    }
+  }
   state.focus = params.get("focus") === "1";
   $("focus").checked = state.focus;
   if (params.get("kinds")) state.kinds = new Set(params.get("kinds").split(",").filter((k) => M.KINDS.includes(k)));
@@ -150,7 +177,7 @@ async function initScenarios() {
     }
     sel.addEventListener("change", () => {
       const u = new URL(location.href);
-      for (const k of ["step", "rack", "focus", "kinds", "which"]) u.searchParams.delete(k);
+      for (const k of ["step", "rack", "dst", "focus", "kinds", "which"]) u.searchParams.delete(k);
       history.replaceState(null, "", u);
       loadUrl(`scenarios/${sel.value}`);
     });
@@ -194,6 +221,7 @@ function renderGuide() {
 function applyStop(stop, button) {
   stopPlaying();
   state.rack = stop.rack ?? state.rack;
+  if (stop.dst !== undefined) state.dst = stop.dst;
   state.focus = !!stop.focus;
   $("focus").checked = state.focus;
   state.kinds = new Set(stop.kinds || M.KINDS);
@@ -236,6 +264,14 @@ $("play").onclick = play;
 $("speed").onchange = () => { if (state.timer) { stop(); play(); } };
 $("slider").oninput = (e) => { stop(); go(parseInt(e.target.value, 10)); };
 $("focus").onchange = (e) => { state.focus = e.target.checked; render(); };
+function setPath(src, dst) {
+  const n = state.trace.meta.n_racks;
+  state.rack = src;
+  state.dst = dst === src ? (src + 1) % n : dst;
+  render();
+}
+$("path-src").onchange = (e) => setPath(parseInt(e.target.value, 10), state.dst);
+$("path-dst").onchange = (e) => setPath(state.rack, parseInt(e.target.value, 10));
 for (const r of document.querySelectorAll('input[name="which"]'))
   r.onchange = (e) => { state.which = e.target.value; render(); };
 document.addEventListener("keydown", (e) => {
@@ -255,22 +291,28 @@ function render() {
   const v = M.stepView(t, state.k);
   $("slider").value = String(v.index);
   const m = t.meta;
+  const u = unit();
   $("clock").textContent =
-    `slot ${v.index + 1}/${v.count} · cycle ${v.cycle + 1}, slot ${v.slotInCycle + 1} of ${m.n_m} · ` +
-    `${M.fmtUs(v.tStartNs)}–${M.fmtUs(v.tEndNs)} · delivered ${M.fmtBytes(v.deliveredTotal)}`;
-  $("net-sub").textContent = `${m.n_racks} racks · ${m.n_switches} rotor switches · bulk: ${m.bulk}`;
+    `${u} ${v.index + 1}/${v.count} · cycle ${v.cycle + 1}, ${u} ${v.slotInCycle + 1} of ${m.n_m} · ` +
+    `${M.fmtUs(v.tStartNs)}–${M.fmtUs(v.tEndNs)}` +
+    (M.isScheduleOnly(t) ? ` · S${M.reconfiguringSwitch(v)} reconfigures at ${M.fmtUs(v.tActiveEndNs)}`
+                         : ` · delivered ${M.fmtBytes(v.deliveredTotal)}`);
+  $("net-sub").textContent = `${m.n_racks} racks · ${m.n_switches} rotor switches` +
+    (M.isScheduleOnly(t) ? " · schedule only (no traffic)" : ` · bulk: ${m.bulk}`);
   const url = new URL(location.href);
   url.searchParams.set("step", v.index);
   url.searchParams.set("rack", state.rack);
+  if (M.isSliceTrace(t)) url.searchParams.set("dst", state.dst); else url.searchParams.delete("dst");
   if (state.focus) url.searchParams.set("focus", "1"); else url.searchParams.delete("focus");
   if (state.kinds.size < M.KINDS.length) url.searchParams.set("kinds", [...state.kinds].join(","));
   else url.searchParams.delete("kinds");
   history.replaceState(null, "", url);
   renderNetwork(v);
   renderSwitches(v);
-  renderRack(v);
+  if (!M.isScheduleOnly(t)) renderRack(v);
+  if (M.isSliceTrace(t)) renderPath(v);
   renderTimeline(v);
-  renderTable(v);
+  if (M.isScheduleOnly(t)) renderRoutesTable(v); else renderTable(v);
 }
 
 function rackPos(r, n, radius = 245) {
@@ -282,7 +324,10 @@ function renderNetwork(v) {
   const svg = $("network");
   clear(svg);
   const n = state.trace.meta.n_racks;
-  const nodeR = n > 12 ? 16 : 22;
+  const nodeR = n > 40 ? 6 : n > 12 ? 16 : 22;
+  const slices = M.isSliceTrace(state.trace);
+  const path = slices ? M.slicePath(v, n, state.rack, state.dst) : null;
+  const onPath = new Set(path ? path.racks : []);
   const defs = el("defs", {}, svg);
   for (const k of M.KINDS) {
     const mk = el("marker", { id: `arrow-${k}`, viewBox: "0 0 10 10", refX: "8.5", refY: "5",
@@ -293,12 +338,32 @@ function renderNetwork(v) {
   const gC = el("g", {}, svg);
   for (const c of v.circuits) {
     const [x1, y1] = rackPos(c.a, n), [x2, y2] = rackPos(c.b, n);
-    const line = el("line", { x1, y1, x2, y2, class: "circuit" }, gC);
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const lab = el("text", { x: mx, y: my, class: "circuit-label" }, gC, `S${c.switch}`);
-    const halo = el("rect", { x: mx - 11, y: my - 8, width: 22, height: 16, rx: 4, fill: "#fcfcfb" });
-    gC.insertBefore(halo, lab);
-    hover(line, () => `<b>Circuit</b> rack ${c.a} ↔ rack ${c.b}<br>rotor switch S${c.switch} (${c.state})`);
+    const cls = "circuit" + (c.state === "RECONFIGURING" ? " reconf" : "") + (n > 16 ? " faint" : "");
+    const line = el("line", { x1, y1, x2, y2, class: cls }, gC);
+    if (n <= 16) {
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      const lab = el("text", { x: mx, y: my, class: "circuit-label" }, gC, `S${c.switch}`);
+      const halo = el("rect", { x: mx - 11, y: my - 8, width: 22, height: 16, rx: 4, fill: "#fcfcfb" });
+      gC.insertBefore(halo, lab);
+    }
+    hover(line, () => `<b>Circuit</b> rack ${c.a} ↔ rack ${c.b}<br>rotor switch S${c.switch} (${c.state})` +
+      (c.state === "RECONFIGURING" ? `<br>goes down at ${M.fmtUs(v.tActiveEndNs)}; low-latency routes avoid it this ${unit()}` : ""));
+  }
+  // Opera path tool: the low-latency path from the selected rack to the destination rack
+  if (path) {
+    const gP = el("g", {}, svg);
+    const mk = el("marker", { id: "arrow-path", viewBox: "0 0 10 10", refX: "8.5", refY: "5",
+      markerWidth: "10", markerHeight: "10", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", fill: PATH }, mk);
+    path.hops.forEach((s, i) => {
+      const [ax, ay] = rackPos(path.racks[i], n), [bx, by] = rackPos(path.racks[i + 1], n);
+      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+      const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3), ex = bx - ux * (nodeR + 5), ey = by - uy * (nodeR + 5);
+      el("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: "path-seg", "stroke-width": 4, "marker-end": "url(#arrow-path)" }, gP);
+      const mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      const lab = el("text", { x: mx, y: my, class: "path-label" }, gP, `${i + 1}: S${s}`);
+      gP.insertBefore(el("rect", { x: mx - 20, y: my - 8, width: 40, height: 16, rx: 4, fill: "#fcfcfb" }), lab);
+    });
   }
   // transfers
   const gT = el("g", {}, svg);
@@ -326,13 +391,27 @@ function renderNetwork(v) {
   const q = v.queues[state.which];
   for (let r = 0; r < n; r++) {
     const [x, y] = rackPos(r, n);
-    const g = el("g", { class: `rack-node${r === state.rack ? " selected" : ""}`, tabindex: 0,
-                        role: "button", "aria-label": `rack ${r}` }, gR);
+    const cls = `rack-node${r === state.rack ? " selected" : ""}${path && r === state.dst ? " dst" : ""}` +
+                `${onPath.has(r) ? " on-path" : ""}`;
+    const g = el("g", { class: cls, tabindex: 0, role: "button", "aria-label": `rack ${r}` }, gR);
     el("circle", { cx: x, cy: y, r: nodeR }, g);
-    el("text", { x, y }, g, String(r));
-    g.addEventListener("click", () => { state.rack = r; render(); });
+    if (n <= 40) el("text", { x, y }, g, String(r));
+    else if (r === state.rack || onPath.has(r)) {   // large networks: label only the racks in play
+      const [lx, ly] = rackPos(r, n, 245 + 18);
+      el("text", { x: lx, y: ly, style: "font-size:11px" }, g, String(r));
+    }
+    g.addEventListener("click", (e) => {
+      if (slices && e.shiftKey) setPath(state.rack, r);
+      else if (slices) setPath(r, state.dst);
+      else { state.rack = r; render(); }
+    });
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") { state.rack = r; render(); } });
     hover(g, () => {
+      if (M.isScheduleOnly(state.trace)) {
+        const nd = r === state.rack ? null : M.nextDirect(state.trace, v.index, state.rack, r);
+        return `<b>Rack ${r}</b>` + (nd ? `<br>direct circuit from rack ${state.rack}: ${nd.ahead === 0 ? "this" : "in " + nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""} (S${nd.switch})` : "") +
+          `<br>click: path source · shift-click: destination`;
+      }
       const s = q[r].totals;
       return `<b>Rack ${r}</b> (queues at slot ${state.which})<br>L ${fmtB(s.L)}<br>N ${fmtB(s.N)}` +
         (s.H ? `<br>H ${fmtB(s.H)}` : "") + `<br>delivered to it this slot: ${M.fmtBytes(v.delivered[r])}`;
@@ -357,15 +436,19 @@ function transferTip(t) {
 function renderSwitches(v) {
   const box = $("switches");
   clear(box);
-  const nm = state.trace.meta.n_m;
+  const n = state.trace.meta.n_racks;
   for (const sw of v.switches) {
+    const nm = state.trace.schedule.switches[sw.id]?.matchings.length ?? state.trace.meta.n_m;
     const row = document.createElement("div");
     row.className = "sw-row";
     const idle = sw.pairs.length === 0;
+    const label = idle ? "idle slot" : sw.state === "RECONFIGURING" ? `reconfigures at ${M.fmtUs(v.tActiveEndNs)}` : sw.state.toLowerCase();
+    const pairs = idle ? "no circuits (padding)" : n > 16 ? `${sw.pairs.length} circuits`
+      : sw.pairs.map(([a, b]) => `${a}↔${b}`).join("  ");
     row.innerHTML =
       `<span class="sw-id">S${sw.id}</span>` +
-      `<span><span class="state ${idle ? "idle" : sw.state}">${idle ? "idle slot" : sw.state.toLowerCase()}</span> m${sw.matching + 1}/${nm}</span>` +
-      `<span class="pairs">${idle ? "no circuits (padding)" : sw.pairs.map(([a, b]) => `${a}↔${b}`).join("  ")}</span>`;
+      `<span><span class="state ${idle ? "idle" : sw.state}">${label}</span> m${sw.matching + 1}/${nm}</span>` +
+      `<span class="pairs">${pairs}</span>`;
     box.appendChild(row);
   }
 }
@@ -433,6 +516,55 @@ function renderRlb(v, r) {
   box.innerHTML = html;
 }
 
+function describePath(v, a, b) {
+  const p = M.slicePath(v, state.trace.meta.n_racks, a, b);
+  if (!p) return "unreachable this " + unit();
+  return p.racks.map((r, i) => (i === 0 ? `${r}` : ` –S${p.hops[i - 1]}→ ${r}`)).join("");
+}
+
+function renderPath(v) {
+  const t = state.trace, n = t.meta.n_racks, a = state.rack, b = state.dst;
+  $("path-src").value = String(a);
+  $("path-dst").value = String(b);
+  const p = M.slicePath(v, n, a, b);
+  const nd = M.nextDirect(t, v.index, a, b);
+  const skip = M.reconfiguringSwitch(v);
+  const sliceNs = t.meta.slot_ns;
+  let html = `<p><b>Low-latency path this ${unit()}</b> (${p ? p.hops.length : "–"} hop${p && p.hops.length === 1 ? "" : "s"}):<br>` +
+             `<span class="hops">${describePath(v, a, b)}</span></p>`;
+  if (skip >= 0) html += `<p class="muted">Avoids S${skip}, which reconfigures at the end of this ${unit()} ` +
+                         `(its circuits are dashed).</p>`;
+  if (nd) {
+    const when = nd.ahead === 0 ? `this ${unit()}` : `in ${nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""} (${M.fmtUs(nd.ahead * sliceNs)})`;
+    html += `<p><b>Direct circuit</b> ${a}↔${b}: ${when}, on S${nd.switch}` +
+            (nd.step < t.steps.length ? ` — ${unit()} ${nd.step + 1}` : " (next cycle)") + `.</p>` +
+            `<p class="muted">Bulk traffic waits for this circuit; low-latency traffic takes the path above now.</p>`;
+  }
+  $("path-info").innerHTML = html;
+}
+
+function renderRoutesTable(v) {
+  const t = state.trace, n = t.meta.n_racks, a = state.rack;
+  $("table-title").innerHTML = `Routes from rack ${a} this ${unit()} <span class="muted">(table view)</span>`;
+  const table = $("transfers");
+  table.querySelector("thead").innerHTML =
+    `<tr><th>to rack</th><th>low-latency path</th><th>hops</th><th>next direct circuit</th></tr>`;
+  const body = table.querySelector("tbody");
+  clear(body);
+  for (let b = 0; b < n; b++) {
+    if (b === a) continue;
+    const p = M.slicePath(v, n, a, b);
+    const nd = M.nextDirect(t, v.index, a, b);
+    const tr = document.createElement("tr");
+    if (b === state.dst) tr.className = "current";
+    tr.innerHTML = `<td>${b}</td><td class="hops">${describePath(v, a, b)}</td><td class="num">${p ? p.hops.length : "–"}</td>` +
+      `<td>${nd ? `${nd.ahead === 0 ? "now" : `+${nd.ahead} ${unit()}${nd.ahead > 1 ? "s" : ""}`} (S${nd.switch})` : "–"}</td>`;
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => setPath(a, b));
+    body.appendChild(tr);
+  }
+}
+
 function lineChart(svg, values, opts) {
   clear(svg);
   const W = 560, H = 170, padL = 46, padR = 10, padT = 10, padB = 24;
@@ -461,12 +593,25 @@ function lineChart(svg, values, opts) {
   for (let i = 0; i < n; i++) {
     const hit = el("rect", { x: x(i) - colW / 2, y: padT, width: colW, height: H - padT - padB, fill: "transparent", style: "cursor:pointer" }, svg);
     hit.addEventListener("click", () => { stop(); go(i); });
-    hover(hit, () => `<b>Slot ${i + 1}</b><br>` + values.map((s) => `${s.label}: ${opts.fmt(s.data[i], true)}`).join("<br>"));
+    hover(hit, () => `<b>${unit()[0].toUpperCase() + unit().slice(1)} ${i + 1}</b><br>` + values.map((s) => `${s.label}: ${opts.fmt(s.data[i], true)}`).join("<br>"));
   }
 }
 
 function renderTimeline() {
   const s = state.series;
+  const u = unit();
+  $("timeline-sub").textContent = `(click a ${u} to jump)`;
+  if (M.isScheduleOnly(state.trace)) {
+    $("cap-thr").textContent = `Low-latency path length per ${u}, all rack pairs (hops)`;
+    legend($("thr-legend"), [{ color: PATH, label: "mean", line: true }, { color: "#8a8a86", label: "max", line: true }]);
+    lineChart($("chart-thr"), [
+      { label: "mean hops", color: PATH, data: s.map((p) => p.pathMean) },
+      { label: "max hops", color: "#8a8a86", data: s.map((p) => p.pathMax) },
+    ], { fmt: (v, tip, dec) => v.toFixed(tip ? 2 : dec) });
+    return;
+  }
+  $("cap-thr").textContent = `Throughput per ${u} (relative to circuit-up capacity)`;
+  clear($("thr-legend"));
   lineChart($("chart-thr"), [{ label: "throughput", color: COLOR.direct, data: s.map((p) => p.throughput) }],
     { ymax: 1, fmt: (v, tip, dec) => v.toFixed(tip ? 3 : dec) });
   legend($("queued-legend"), [
@@ -480,6 +625,9 @@ function renderTimeline() {
 }
 
 function renderTable(v) {
+  $("table-title").innerHTML = `Transfers this ${unit()} <span class="muted">(table view)</span>`;
+  $("transfers").querySelector("thead").innerHTML =
+    `<tr><th>kind</th><th>switch</th><th>from → to</th><th>via</th><th>bytes</th><th>circuit-slots</th><th>parts</th></tr>`;
   const body = $("transfers").querySelector("tbody");
   clear(body);
   const cb = circuitBytes();

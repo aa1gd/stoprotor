@@ -90,10 +90,31 @@ Every transfer also has `switch`, the rotor switch whose circuit carried it, and
 
 There is one offer and one accept in each direction per circuit per slot.
 
+## Opera slice traces (PLAN 4.1, no version bump)
+
+```bash
+python3 -m rotortools.trace --opera --racks 8 --switches 4 --seed 1 --cycles 2 -o opera8.json
+python3 -m rotortools.trace --opera-sim -o opera108.json   # the authors' 108-rack file, 60.5 us slices
+```
+
+- `meta.step = "slice"`: each step is one topology slice. `meta.n_m` is slices per cycle
+  (N for Opera) and `meta.slot_ns` is the slice length.
+- `meta.mode = "schedule"`: the trace has **no traffic**, only the schedule. `transfers`,
+  `rlb`, `drops`, `queues.start` and `queues.end` are empty, and `delivered` is all zeros.
+- `switches[]` lists every switch, with the matching it holds in this slice. Exactly one
+  switch is `RECONFIGURING`. Its circuits are up until `t_active_end_ns` and go down for the
+  last `reconfig_ns` of the slice. Low-latency routing avoids it for the whole slice
+  (Opera Sec 4.1). The others are `ACTIVE`.
+- `routes[]` is optional and only present for networks of 16 racks or fewer. It gives the
+  low-latency route of every ordered rack pair in this slice, as `{src, dst, hops}`, where
+  `hops` lists the rotor switch of each hop (`rotortools.opera.routes_bfs`). The viewer
+  computes paths itself with the same BFS (`model.js` `slicePath`). The embedded routes are
+  the test oracle for that computation (`tests/viz/model.test.mjs`).
+
 ## Planned extensions (no version bump needed)
 
-- **Opera** (Phase 4): `meta.step = "slice"`. Each step is one topology slice, in which
-  exactly one switch is reconfiguring (`state: "RECONFIGURING"` entries appear). Low-latency
-  packets appear as `transfers[].kind = "lowlat"` with a `path`.
+- **Opera packet mode** (Phase 4.1, rest): `meta.mode = "packet"`. Low-latency packets appear
+  as `transfers[].kind = "lowlat"` with a `path`, plus per-class queues (low-latency, bulk,
+  header) and NDP trims and NACKs.
 - **StopRotor** (Phase 5): `switches[].state = "STOPPED"`, and switches may keep a
   `matching` across steps.

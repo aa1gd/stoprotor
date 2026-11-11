@@ -98,3 +98,71 @@ test("formatting helpers", () => {
   assert.equal(M.fmtCS(56250, 112500), "0.50 cs");
   assert.equal(M.fmtUs(100000), "100.0 µs");
 });
+
+// PLAN 4.1: Opera slice traces. The path tool must agree with the routes the simulator uses
+// (rotortools.opera.routes_bfs, embedded in small traces), and avoid the reconfiguring switch.
+for (const path of traces) {
+  const trace = JSON.parse(readFileSync(path, "utf8"));
+  if (!M.isSliceTrace(trace)) continue;
+  const name = path.slice(root.length);
+  const n = trace.meta.n_racks, u = trace.meta.n_switches;
+
+  test(`${name}: exactly one switch reconfigures per slice, in offset order`, () => {
+    trace.steps.forEach((st, k) => {
+      const v = M.stepView(trace, k);
+      assert.equal(st.switches.filter((w) => w.state === "RECONFIGURING").length, 1, `slice ${k}`);
+      assert.equal(M.reconfiguringSwitch(v), (st.slot_in_cycle + 1) % u, `slice ${k}`);
+    });
+  });
+
+  test(`${name}: path tool = simulator routes; every hop is an up circuit of a non-reconfiguring switch`, () => {
+    let checked = 0;
+    trace.steps.forEach((st, k) => {
+      const v = M.stepView(trace, k);
+      const skip = M.reconfiguringSwitch(v);
+      const want = new Map((st.routes || []).map((r) => [`${r.src},${r.dst}`, r.hops]));
+      const pairs = n <= 16 ? [...Array(n * n).keys()].map((i) => [Math.floor(i / n), i % n])
+                            : [[0, n - 1], [1, Math.floor(n / 2)], [n - 1, 3]];
+      for (const [a, b] of pairs) {
+        if (a === b) continue;
+        const p = M.slicePath(v, n, a, b);
+        assert.ok(p, `slice ${k}: ${a}->${b} reachable`);
+        assert.equal(p.racks[0], a); assert.equal(p.racks.at(-1), b);
+        assert.equal(p.hops.length, p.racks.length - 1);
+        p.hops.forEach((s, i) => {
+          assert.notEqual(s, skip, `slice ${k}: ${a}->${b} uses the reconfiguring switch`);
+          const sw = st.switches.find((w) => w.id === s);
+          const [x, y] = [p.racks[i], p.racks[i + 1]];
+          assert.ok(sw.pairs.some(([c, d]) => (c === x && d === y) || (c === y && d === x)), `slice ${k}: hop ${x}-${y} on S${s}`);
+        });
+        if (want.size) { assert.deepEqual(p.hops, want.get(`${a},${b}`), `slice ${k}: ${a}->${b}`); checked++; }
+      }
+    });
+    if (n <= 16) assert.equal(checked, trace.steps.length * n * (n - 1), "all routes compared");
+  });
+
+  test(`${name}: nextDirect finds the first slice with a direct circuit, within one cycle`, () => {
+    const period = trace.meta.n_m;
+    const linked = (st, a, b) => st.switches.find((w) => w.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a)));
+    for (const [a, b] of [[0, 1], [0, n - 1], [2, 5 % n], [n - 1, 1]]) {
+      if (a === b) continue;
+      for (const k of [0, Math.floor(trace.steps.length / 2), trace.steps.length - 1]) {
+        const r = M.nextDirect(trace, k, a, b);
+        assert.ok(r && r.ahead < period, `${a}-${b} from slice ${k}`);
+        const st = trace.steps[r.step % trace.steps.length];
+        assert.equal(linked(st, a, b).id, r.switch);
+        for (let j = k; j < r.step; j++) assert.equal(linked(trace.steps[j % trace.steps.length], a, b), undefined);
+      }
+    }
+  });
+
+  test(`${name}: path-length series matches the routes`, () => {
+    const s = M.series(trace);
+    trace.steps.forEach((st, k) => {
+      if (!st.routes) return;
+      const lens = st.routes.map((r) => r.hops.length);
+      close(s[k].pathMean, sum(lens) / lens.length, `slice ${k} mean`);
+      assert.equal(s[k].pathMax, Math.max(...lens));
+    });
+  });
+}
