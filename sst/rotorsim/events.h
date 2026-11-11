@@ -1,0 +1,105 @@
+// rotorsim events (design: docs/design/rotorsim.md §4).
+#ifndef ROTORSIM_EVENTS_H
+#define ROTORSIM_EVENTS_H
+
+#include <sst/core/event.h>
+
+#include <cstdint>
+#include <vector>
+
+namespace rotorsim {
+
+// State of one rotor switch (and therefore of all of its circuits).
+enum class CircuitState : uint8_t {
+    ACTIVE        = 0, // circuits up; traffic passes
+    RECONFIGURING = 1, // moving to the next matching; traffic is dropped
+    STOPPED       = 2, // StopRotor (Phase 5): held on the current matching; traffic passes
+};
+
+const char* toString(CircuitState s);
+
+// Switch -> rack notification sent on every state change of the switch.
+class CircuitEvent : public SST::Event
+{
+public:
+    CircuitEvent() = default; // serialization only
+    CircuitEvent(int switch_id, int matching_index, int peer, CircuitState state, uint64_t until_ps) :
+        SST::Event(),
+        switch_id(switch_id),
+        matching_index(matching_index),
+        peer(peer),
+        state(static_cast<uint8_t>(state)),
+        until_ps(until_ps)
+    {}
+
+    int32_t  switch_id      = -1;
+    int32_t  matching_index = -1;
+    int32_t  peer           = -1; // rack on the other end of this rack's circuit; -1 = none
+    uint8_t  state          = 0;  // CircuitState
+    uint64_t until_ps       = 0;  // scheduled end of this state (absolute sim time)
+
+    CircuitState circuitState() const { return static_cast<CircuitState>(state); }
+
+    SST::Event* clone() override { return new CircuitEvent(*this); }
+
+    void serialize_order(SST::Core::Serialization::serializer& ser) override
+    {
+        Event::serialize_order(ser);
+        SST_SER(switch_id);
+        SST_SER(matching_index);
+        SST_SER(peer);
+        SST_SER(state);
+        SST_SER(until_ps);
+    }
+    ImplementSerializable(rotorsim::CircuitEvent);
+};
+
+// Everything that rides a circuit: probes, data (fluid chunk or packet), NDP control,
+// RotorLB offer/accept.
+class DataEvent : public SST::Event
+{
+public:
+    enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT };
+    enum TClass : uint8_t { LOWLAT = 0, BULK = 1 };
+
+    DataEvent() = default;
+
+    uint8_t  kind       = PROBE;
+    uint8_t  tclass     = BULK;
+    uint64_t flow_id    = 0;
+    int32_t  src_rack   = -1;
+    int32_t  dst_rack   = -1;
+    int32_t  via_rack   = -1; // intermediate rack for two-hop traffic; -1 = direct
+    int32_t  src_host   = -1;
+    int32_t  dst_host   = -1;
+    double   bytes      = 0;  // fluid mode: fractional bytes for a whole slot; packet mode: size
+    uint64_t seq        = 0;
+    uint64_t created_ps = 0;
+    uint16_t hops       = 0;
+    std::vector<double> vec; // RLB_OFFER / RLB_ACCEPT per-destination-rack vectors
+
+    SST::Event* clone() override { return new DataEvent(*this); }
+
+    void serialize_order(SST::Core::Serialization::serializer& ser) override
+    {
+        Event::serialize_order(ser);
+        SST_SER(kind);
+        SST_SER(tclass);
+        SST_SER(flow_id);
+        SST_SER(src_rack);
+        SST_SER(dst_rack);
+        SST_SER(via_rack);
+        SST_SER(src_host);
+        SST_SER(dst_host);
+        SST_SER(bytes);
+        SST_SER(seq);
+        SST_SER(created_ps);
+        SST_SER(hops);
+        SST_SER(vec);
+    }
+    ImplementSerializable(rotorsim::DataEvent);
+};
+
+} // namespace rotorsim
+
+#endif
