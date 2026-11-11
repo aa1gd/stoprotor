@@ -28,7 +28,7 @@ for s in range(len(sched.switches)):
 
 for r in range(sched.n_racks):
     rack = sst.Component(f"rack{r}", "rotorsim.Rack")
-    rack.addParams({"id": r, "schedule_file": sched_path, "late_probe": late_probe,
+    rack.addParams({"id": r, "schedule_file": sched_path, "probes": 1, "late_probe": late_probe,
                     "verbose": verbose})
     for s, sw in enumerate(switches):
         sst.Link(f"r{r}_s{s}").connect((rack, f"uplink{s}", LINK_LATENCY),

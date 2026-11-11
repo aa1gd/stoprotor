@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.2 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.3 done |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -228,7 +228,7 @@ docs/papers/                 # the PDFs
   pairwise disjoint, and that their union covers every rack pair exactly once. The fill
   factor must be 0.9375 for (16, 4) and 255/256 for (256, 32).
 
-### ☐ 1.3 Rotor switching and one-hop direct forwarding (fluid mode)
+### ☑ 1.3 Rotor switching and one-hop direct forwarding (fluid mode)
 - **Deliverables:** a `RotorSwitch` that cycles its matchings with a reconfiguration
   gap, and a `Rack` that does one-hop direct forwarding from per-destination queues.
 - **Accept when:** with uniform all-to-all demand, the measured throughput equals
