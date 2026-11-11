@@ -8,7 +8,10 @@
 
 #include <sst/core/subcomponent.h>
 
+#include <deque>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rotorsim {
@@ -64,6 +67,10 @@ public:
     virtual void onCircuitUp(int uplink, int peer, uint64_t until_ps) = 0;
     // The circuit through `uplink` went down (reconfiguration or idle port).
     virtual void onCircuitDown(int uplink) { (void)uplink; }
+    // Lockstep schedules (RotorNet): every switch has just started a new ACTIVE phase at the
+    // same instant. `circuits` = (uplink, peer) for each up circuit, sorted by peer index
+    // (RotorLB.m's `con = find(m{b}(c,:))` order). Called after the per-uplink onCircuitUp()s.
+    virtual void onSlotStart(const std::vector<std::pair<int, int>>& circuits) { (void)circuits; }
     // A data/control event arrived that is not final delivery to this rack. Return true if
     // consumed (the policy then owns `ev` and must delete it); false = misdelivered.
     virtual bool onReceive(DataEvent* ev, int uplink)
@@ -92,6 +99,57 @@ public:
 
     DirectOnly(SST::ComponentId_t id, SST::Params& params, RackContext* rack) : BulkPolicy(id, params, rack) {}
     void onCircuitUp(int uplink, int peer, uint64_t until_ps) override;
+};
+
+// RotorLB (RotorNet Sec 5, Algorithm 1), fluid mode, slot-synchronous (design §6, D8).
+// Per slot: merge last slot's received two-hop data into N; phase 1a send stored two-hop
+// data (fair share over original sources); phase 1b send local direct data; send an offer
+// (L after phase 1, remaining circuit capacity) to every peer; once all offers are in,
+// allocate (rlb::allocate) and send accepts; once all accepts are in, forward local traffic
+// indirectly in increasing peer order. Mirrors RotorLB.m so results match it per cycle.
+class RotorLB : public BulkPolicy
+{
+public:
+    SST_ELI_REGISTER_SUBCOMPONENT(
+        RotorLB,
+        "rotorsim",
+        "RotorLB",
+        SST_ELI_ELEMENT_VERSION(0, 1, 0),
+        "RotorLB two-hop load balancing (RotorNet Algorithm 1), fluid mode",
+        rotorsim::BulkPolicy)
+
+    SST_ELI_DOCUMENT_PARAMS(
+        { "tol", "Rounding quantum in units of one rack's slot capacity (RotorLB.m: 1e-8)", "1e-8" })
+
+    RotorLB(SST::ComponentId_t id, SST::Params& params, RackContext* rack);
+    void onCircuitUp(int, int, uint64_t) override {}
+    void onSlotStart(const std::vector<std::pair<int, int>>& circuits) override;
+    bool onReceive(DataEvent* ev, int uplink) override;
+    void finish() override;
+
+private:
+    struct Chunk
+    {
+        int64_t slot;  // slot in which the first hop arrived here
+        double  bytes;
+    };
+    void     allocateAndAccept();
+    void     forwardIndirect();
+    void     consumeChunks(int src, int dst, double bytes);
+    int64_t  slotIndex() const;
+    DataEvent* newEvent(uint8_t kind, int dst) const;
+
+    double tol_units_ = 1e-8;
+    std::vector<std::pair<int, int>> circuits_;        // this slot's (uplink, peer), by peer
+    std::map<int, int>               uplink_of_peer_;
+    std::map<int, double>            R_;               // remaining capacity per uplink (bytes)
+    std::map<int, std::vector<double>> offers_, accepts_; // keyed by peer
+    std::vector<std::vector<double>> hold_;            // two-hop data received this slot [src][dst]
+    // Per (src,dst) FIFO for delay stats, sparse: a dense N x N grid of std::deque costs
+    // ~600 B per empty deque in libstdc++ (~10 GB at 256 racks x 256 racks).
+    std::map<std::pair<int, int>, std::deque<Chunk>> chunks_;
+    std::map<int64_t, double>        delay_hist_;      // slots from first hop to delivery -> bytes
+    int64_t                          slot_ = 0;
 };
 
 } // namespace rotorsim

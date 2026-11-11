@@ -59,7 +59,9 @@ public:
 class DataEvent : public SST::Event
 {
 public:
-    enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT };
+    // RLB_INDIRECT: first hop of two-hop traffic; vec[final dst] = bytes.
+    // DATA with non-empty vec: second-hop delivery; vec[original src] = bytes.
+    enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT, RLB_INDIRECT };
     enum TClass : uint8_t { LOWLAT = 0, BULK = 1 };
 
     DataEvent() = default;
