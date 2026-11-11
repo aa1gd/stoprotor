@@ -24,6 +24,11 @@ public:
     virtual SST::Output&    out()            = 0;
     virtual const std::string& outdir() const = 0; // "" = no file output
 
+    // Trace (docs/trace-format.md). `body` = comma-separated JSON "key":value pairs; the
+    // rack adds t_ps and its id. No-op unless the rack was configured with trace=1.
+    virtual bool tracing() const                 = 0;
+    virtual void trace(const std::string& body) = 0;
+
     // Fluid mode: bytes one circuit through switch `uplink` carries in one ACTIVE phase,
     // i.e. link_rate x (dwell - reconfig). (RotorLB.m's `linkcap`, in bytes.)
     virtual double circuitBytes(int uplink) const = 0;

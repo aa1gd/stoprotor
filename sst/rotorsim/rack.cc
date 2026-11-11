@@ -39,6 +39,11 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
     SST::UnitAlgebra rep = params.find<SST::UnitAlgebra>("report_interval", "0ps");
     report_ps_ = static_cast<uint64_t>(rep.getDoubleValue() * 1e12 + 0.5);
 
+    if ( params.find<bool>("trace", false) ) {
+        if ( outdir_.empty() ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: trace=1 needs outdir\n", id_);
+        trace_.open(outdir_ + "/rack" + std::to_string(id_) + ".jsonl");
+    }
+
     const int n = schedule_.numRacks();
     L_.assign(n, 0.0);
     N_.assign(n, std::vector<double>(n, 0.0));
@@ -91,11 +96,52 @@ Rack::enqueueLocal(int dst, double bytes)
 }
 
 void
+Rack::trace(const std::string& body)
+{
+    trace_.write(nowPs(), "\"rack\":" + json::num(id_) + "," + body);
+}
+
+// Queue snapshot: L[dst], N[src][dst], and H[src][dst] (two-hop data held until next slot).
+void
+Rack::traceQueues(const char* type)
+{
+    std::string body = "\"type\":" + json::str(type) + ",\"L\":" + json::arr(L_) + ",\"N\":" + json::mat(N_);
+    if ( const auto* h = bulk_->held() ) body += ",\"H\":" + json::mat(*h);
+    trace(body);
+}
+
+void
 Rack::send(int uplink, DataEvent* ev)
 {
     if ( !uplinks_.at(uplink) )
         getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: send on unconnected uplink %d\n", id_, uplink);
     if ( ev->kind == DataEvent::DATA ) tx_data_ += ev->bytes;
+    if ( tracing() ) {
+        const char* kind = nullptr;
+        switch ( ev->kind ) {
+        case DataEvent::DATA:
+            kind = ev->vec.empty() ? "direct" : "second_hop";
+            break;
+        case DataEvent::RLB_INDIRECT:
+            kind = "indirect";
+            break;
+        case DataEvent::RLB_OFFER:
+            kind = "offer";
+            break;
+        case DataEvent::RLB_ACCEPT:
+            kind = "accept";
+            break;
+        default:
+            break;
+        }
+        if ( kind ) {
+            std::string body = "\"type\":\"send\",\"switch\":" + json::num(uplink) + ",\"to\":" +
+                               json::num(ev->dst_rack) + ",\"kind\":" + json::str(kind) + ",\"bytes\":" +
+                               json::num(ev->bytes);
+            if ( !ev->vec.empty() ) body += ",\"vec\":" + json::arr(ev->vec);
+            trace(body);
+        }
+    }
     uplinks_[uplink]->send(ev);
 }
 
@@ -156,7 +202,18 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
         if ( slot_reports_ == n_connected_uplinks_ ) {
             std::sort(slot_circuits_.begin(), slot_circuits_.end(),
                 [](const auto& a, const auto& b) { return a.second < b.second; });
+            if ( tracing() ) traceQueues("slot_start");
             bulk_->onSlotStart(slot_circuits_);
+        }
+    }
+    else if ( ce->circuitState() == CircuitState::RECONFIGURING ) {
+        if ( p.start_ps != slot_end_ps_ ) {
+            slot_end_ps_ = p.start_ps;
+            end_reports_ = 0;
+        }
+        if ( ++end_reports_ == n_connected_uplinks_ ) {
+            if ( tracing() ) traceQueues("slot_end"); // H still shows this slot's two-hop arrivals
+            bulk_->onSlotEnd();
         }
     }
 }
