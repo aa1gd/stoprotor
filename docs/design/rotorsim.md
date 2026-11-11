@@ -40,7 +40,9 @@ the same code* (PLAN decision 1). Requirements, in priority order:
 | `rotorsim.RotorController` | Phase 5 only | Holds the global rotor-state map, handles stop/resume, and distributes the map to racks with a configurable latency. |
 
 Rack behavior that differs between networks lives in **SST SubComponent slots**, so a mode
-is selected in the Python config. Slots are added in the step that first needs them:
+is selected in the Python config. Slot implementations reach the rack's queues, links, schedule,
+and circuit capacity through the `RackContext` interface (`sst/rotorsim/rackContext.h`).
+Slots are added in the step that first needs them:
 
 | Slot | Implementations (step) | Purpose |
 |---|---|---|

@@ -235,3 +235,39 @@ Format:
   - `RotorLB.m` visits peers in increasing rack index (`find`); SST RotorLB (1.4) must
     iterate in the same order.
 - **Follow-ups:** next is P1.3 (rotor switching and one-hop direct forwarding in fluid mode).
+
+## 2026-11-10 — P1.3 Rotor switching and one-hop direct forwarding (fluid mode)
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.3-direct-forwarding`
+- **Done:**
+  - SubComponent slots (D7), through a new `RackContext` interface:
+    - `traffic`, implemented by `DemandMatrixTraffic` (one row of an N×N byte CSV,
+      injected at t = 0);
+    - `bulk`, implemented by `DirectOnly`: on circuit-up, send `min(L[peer], C)` with
+      `C = rate × (dwell − reconfig)`.
+  - `Rack` changes:
+    - it now owns the `L` and `N` queues and records received bytes per cycle (by send
+      time);
+    - it writes `rack<r>_rx.csv` and `rack<r>_summary.csv`;
+    - probes are now opt-in (`probes=1`) for the skeleton tests.
+  - New config and Python modules:
+    - `configs/rotornet/fluid.py`: the SST config for fluid-mode RotorNet;
+    - `tools/rotortools/demand.py`: uniform, permutation, and random-binary demand
+      matrices (the authors' style);
+    - `tools/rotortools/fluid.py`: `run_fluid()` runs SST and returns per-cycle throughput
+      (paper normalization, and "active" normalization for comparison with `RotorLB.m`)
+      plus a byte-conservation check.
+- **Evidence:** 12 new SST-backed pytest tests, about 1.2 s in total; 57 pytest tests
+  overall.
+  - Uniform throughput equals `fill × duty` **exactly**: 0.9 for (8, 7), 0.7875 for
+    (8, 4), and 0.84375 for (16, 4). Crossover16 in active units gives 0.9375, the same
+    as `RotorLB.m`.
+  - Permutation throughput equals uniform / (N_R − 1) exactly: 0.12857 and 0.05625.
+  - Random sparse demand matches the one-hop formula `k · duty / (N_R · N_sw · N_m)`.
+  - The duty-cycle parameter is respected (0.75).
+  - Finite demand drains; byte conservation error is 0.
+  - Scale: 256 racks with uniform demand for 2 cycles gives 0.89648 (= 255/256 × 0.9),
+    in 1.7 s with 262 MB peak.
+- **Fix found by the tests:** racks that receive nothing write header-only CSVs, so pandas
+  needs explicit dtypes.
+- **Follow-ups:** next is P1.4 (RotorLB, matching `RotorLB.m` per cycle).
