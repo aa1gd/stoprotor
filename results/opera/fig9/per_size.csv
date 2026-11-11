@@ -1,0 +1,289 @@
+size,n,mean_ms,p_ms,network,load,stat_ms
+4000,0,,,"Opera, rotorsim (ours)",1,
+5971,345,0.012163,0.022766,"Opera, rotorsim (ours)",1,0.012163
+8722,324,0.015568,0.041584,"Opera, rotorsim (ours)",1,0.015568
+18614,165,0.026746,0.068237,"Opera, rotorsim (ours)",1,0.026746
+27563,435,0.034622,0.073379,"Opera, rotorsim (ours)",1,0.034622
+44871,559,0.049173,0.11062,"Opera, rotorsim (ours)",1,0.049173
+77113,454,0.078386,0.1377,"Opera, rotorsim (ours)",1,0.078386
+193593,331,0.18475,0.33364,"Opera, rotorsim (ours)",1,0.18475
+620119,400,0.57026,0.81539,"Opera, rotorsim (ours)",1,0.57026
+1933313,445,1.7841,3.5835,"Opera, rotorsim (ours)",1,1.7841
+3147330,250,2.8298,5.0555,"Opera, rotorsim (ours)",1,2.8298
+4853634,195,4.3636,6.9927,"Opera, rotorsim (ours)",1,4.3636
+6901099,179,6.3075,11.707,"Opera, rotorsim (ours)",1,6.3075
+9812271,148,8.981,16.128,"Opera, rotorsim (ours)",1,8.981
+15759080,56,14.209,19.884,"Opera, rotorsim (ours)",1,14.209
+28589215,67,25.626,30.843,"Opera, rotorsim (ours)",1,25.626
+4000,0,,,"Opera, opera-sim (authors)",1,
+5971,345,0.019469,0.027854,"Opera, opera-sim (authors)",1,0.019469
+8722,324,0.021748,0.031728,"Opera, opera-sim (authors)",1,0.021748
+18614,165,0.029616,0.035568,"Opera, opera-sim (authors)",1,0.029616
+27563,435,0.038207,0.049202,"Opera, opera-sim (authors)",1,0.038207
+44871,559,0.053635,0.096239,"Opera, opera-sim (authors)",1,0.053635
+77113,454,0.080123,0.13281,"Opera, opera-sim (authors)",1,0.080123
+193593,331,0.18006,0.35357,"Opera, opera-sim (authors)",1,0.18006
+620119,400,0.54089,0.69356,"Opera, opera-sim (authors)",1,0.54089
+1933313,444,1.7078,3.3925,"Opera, opera-sim (authors)",1,1.7078
+3147330,250,2.6994,5.2185,"Opera, opera-sim (authors)",1,2.6994
+4853634,195,4.132,6.642,"Opera, opera-sim (authors)",1,4.132
+6901099,178,6.0061,12.042,"Opera, opera-sim (authors)",1,6.0061
+9812271,148,8.4871,16.34,"Opera, opera-sim (authors)",1,8.4871
+15759080,56,13.517,19.634,"Opera, opera-sim (authors)",1,13.517
+28589215,66,24.35,30.247,"Opera, opera-sim (authors)",1,24.35
+4000,0,,,"Opera, rotorsim (ours)",5,
+5971,1643,0.019064,0.077682,"Opera, rotorsim (ours)",5,0.077682
+8722,1563,0.023803,0.087967,"Opera, rotorsim (ours)",5,0.087967
+18614,886,0.041562,0.12359,"Opera, rotorsim (ours)",5,0.12359
+27563,2212,0.051691,0.14175,"Opera, rotorsim (ours)",5,0.14175
+44871,2788,0.074694,0.19567,"Opera, rotorsim (ours)",5,0.19567
+77113,2223,0.11726,0.26544,"Opera, rotorsim (ours)",5,0.26544
+193593,1407,0.26271,0.57769,"Opera, rotorsim (ours)",5,0.57769
+620119,2067,0.80687,1.7337,"Opera, rotorsim (ours)",5,1.7337
+1933313,2244,2.4696,5.1358,"Opera, rotorsim (ours)",5,5.1358
+3147330,1238,4.0264,8.0333,"Opera, rotorsim (ours)",5,8.0333
+4853634,901,6.1455,10.994,"Opera, rotorsim (ours)",5,10.994
+6901099,837,8.7073,16.34,"Opera, rotorsim (ours)",5,16.34
+9812271,671,12.427,21.611,"Opera, rotorsim (ours)",5,21.611
+15759080,279,20.135,35.824,"Opera, rotorsim (ours)",5,35.824
+28589215,311,35.807,55.136,"Opera, rotorsim (ours)",5,55.136
+4000,0,,,"Opera, opera-sim (authors)",5,
+5971,1643,0.024233,0.048597,"Opera, opera-sim (authors)",5,0.048597
+8722,1563,0.027994,0.058672,"Opera, opera-sim (authors)",5,0.058672
+18614,886,0.037084,0.074574,"Opera, opera-sim (authors)",5,0.074574
+27563,2212,0.046726,0.097975,"Opera, opera-sim (authors)",5,0.097975
+44871,2788,0.064495,0.13315,"Opera, opera-sim (authors)",5,0.13315
+77113,2223,0.095102,0.19512,"Opera, opera-sim (authors)",5,0.19512
+193593,1406,0.20695,0.40955,"Opera, opera-sim (authors)",5,0.40955
+620119,2063,0.62062,1.1934,"Opera, opera-sim (authors)",5,1.1934
+1933313,2240,1.8907,3.9127,"Opera, opera-sim (authors)",5,3.9127
+3147330,1235,3.0794,6.5656,"Opera, opera-sim (authors)",5,6.5656
+4853634,897,4.6874,9.1926,"Opera, opera-sim (authors)",5,9.1926
+6901099,832,6.6039,12.782,"Opera, opera-sim (authors)",5,12.782
+9812271,661,9.4458,17.574,"Opera, opera-sim (authors)",5,17.574
+15759080,275,15.407,28.222,"Opera, opera-sim (authors)",5,28.222
+28589215,302,27.392,44.717,"Opera, opera-sim (authors)",5,44.717
+4000,0,,,"Opera, rotorsim (ours)",10,
+5971,3324,0.042415,0.18945,"Opera, rotorsim (ours)",10,0.18945
+8722,3140,0.050905,0.22107,"Opera, rotorsim (ours)",10,0.22107
+18614,1846,0.078927,0.2834,"Opera, rotorsim (ours)",10,0.2834
+27563,4516,0.096719,0.31726,"Opera, rotorsim (ours)",10,0.31726
+44871,5510,0.13581,0.39862,"Opera, rotorsim (ours)",10,0.39862
+77113,4529,0.21089,0.57172,"Opera, rotorsim (ours)",10,0.57172
+193593,2978,0.47225,1.1871,"Opera, rotorsim (ours)",10,1.1871
+620119,4147,1.4278,3.2027,"Opera, rotorsim (ours)",10,3.2027
+1933313,4676,4.3417,9.5891,"Opera, rotorsim (ours)",10,9.5891
+3147330,2592,7.0625,14.803,"Opera, rotorsim (ours)",10,14.803
+4853634,1854,10.826,22.857,"Opera, rotorsim (ours)",10,22.857
+6901099,1674,15.557,30.76,"Opera, rotorsim (ours)",10,30.76
+9812271,1242,21.994,43.136,"Opera, rotorsim (ours)",10,43.136
+15759080,574,35.143,62.387,"Opera, rotorsim (ours)",10,62.387
+28589215,597,63.659,101.27,"Opera, rotorsim (ours)",10,101.27
+4000,0,,,"Opera, opera-sim (authors)",10,
+5971,3324,0.052476,0.12959,"Opera, opera-sim (authors)",10,0.12959
+8722,3140,0.058143,0.14866,"Opera, opera-sim (authors)",10,0.14866
+18614,1846,0.074402,0.17885,"Opera, opera-sim (authors)",10,0.17885
+27563,4516,0.089337,0.20761,"Opera, opera-sim (authors)",10,0.20761
+44871,5510,0.11888,0.25773,"Opera, opera-sim (authors)",10,0.25773
+77113,4528,0.17133,0.40116,"Opera, opera-sim (authors)",10,0.40116
+193593,2978,0.36149,0.84079,"Opera, opera-sim (authors)",10,0.84079
+620119,4141,1.0542,2.3743,"Opera, opera-sim (authors)",10,2.3743
+1933313,4662,3.1572,6.9525,"Opera, opera-sim (authors)",10,6.9525
+3147330,2577,5.1573,10.846,"Opera, opera-sim (authors)",10,10.846
+4853634,1845,7.8484,15.961,"Opera, opera-sim (authors)",10,15.961
+6901099,1663,11.194,22.763,"Opera, opera-sim (authors)",10,22.763
+9812271,1221,16,31.112,"Opera, opera-sim (authors)",10,31.112
+15759080,555,25.504,47.171,"Opera, opera-sim (authors)",10,47.171
+28589215,564,46.759,76.724,"Opera, opera-sim (authors)",10,76.724
+4000,0,,,"u=7 expander, opera-sim (authors)",1,
+5971,337,0.014362,0.039393,"u=7 expander, opera-sim (authors)",1,0.014362
+8722,329,0.016856,0.044153,"u=7 expander, opera-sim (authors)",1,0.016856
+18614,189,0.024092,0.046153,"u=7 expander, opera-sim (authors)",1,0.024092
+27563,433,0.033168,0.061507,"u=7 expander, opera-sim (authors)",1,0.033168
+44871,545,0.049003,0.10558,"u=7 expander, opera-sim (authors)",1,0.049003
+77113,441,0.076709,0.1509,"u=7 expander, opera-sim (authors)",1,0.076709
+193593,318,0.17655,0.3447,"u=7 expander, opera-sim (authors)",1,0.17655
+620119,404,0.55108,1.0815,"u=7 expander, opera-sim (authors)",1,0.55108
+1933313,479,1.6943,3.2744,"u=7 expander, opera-sim (authors)",1,1.6943
+3147330,279,2.7726,5.2133,"u=7 expander, opera-sim (authors)",1,2.7726
+4853634,195,4.2571,7.1156,"u=7 expander, opera-sim (authors)",1,4.2571
+6901099,160,5.9859,9.152,"u=7 expander, opera-sim (authors)",1,5.9859
+9812271,131,8.7962,16.649,"u=7 expander, opera-sim (authors)",1,8.7962
+15759080,53,14.174,26.122,"u=7 expander, opera-sim (authors)",1,14.174
+28589215,69,24.582,32.86,"u=7 expander, opera-sim (authors)",1,24.582
+4000,0,,,"u=7 expander, opera-sim (authors)",5,
+5971,1633,0.019001,0.072735,"u=7 expander, opera-sim (authors)",5,0.072735
+8722,1637,0.022319,0.083103,"u=7 expander, opera-sim (authors)",5,0.083103
+18614,968,0.031925,0.11229,"u=7 expander, opera-sim (authors)",5,0.11229
+27563,2141,0.041387,0.11041,"u=7 expander, opera-sim (authors)",5,0.11041
+44871,2780,0.060644,0.15796,"u=7 expander, opera-sim (authors)",5,0.15796
+77113,2230,0.092648,0.21439,"u=7 expander, opera-sim (authors)",5,0.21439
+193593,1470,0.21893,0.49853,"u=7 expander, opera-sim (authors)",5,0.49853
+620119,2158,0.672,1.5692,"u=7 expander, opera-sim (authors)",5,1.5692
+1933313,2255,2.0358,4.4124,"u=7 expander, opera-sim (authors)",5,4.4124
+3147330,1319,3.2932,6.6294,"u=7 expander, opera-sim (authors)",5,6.6294
+4853634,912,5.0258,10.21,"u=7 expander, opera-sim (authors)",5,10.21
+6901099,805,7.207,14.824,"u=7 expander, opera-sim (authors)",5,14.824
+9812271,682,10.529,22.493,"u=7 expander, opera-sim (authors)",5,22.493
+15759080,280,16.732,31.474,"u=7 expander, opera-sim (authors)",5,31.474
+28589215,306,30.168,54.664,"u=7 expander, opera-sim (authors)",5,54.664
+4000,0,,,"u=7 expander, opera-sim (authors)",10,
+5971,3365,0.027921,0.11855,"u=7 expander, opera-sim (authors)",10,0.11855
+8722,3268,0.031537,0.12453,"u=7 expander, opera-sim (authors)",10,0.12453
+18614,1902,0.042631,0.1602,"u=7 expander, opera-sim (authors)",10,0.1602
+27563,4473,0.056844,0.20354,"u=7 expander, opera-sim (authors)",10,0.20354
+44871,5534,0.078524,0.25458,"u=7 expander, opera-sim (authors)",10,0.25458
+77113,4560,0.11925,0.33958,"u=7 expander, opera-sim (authors)",10,0.33958
+193593,3023,0.27322,0.77271,"u=7 expander, opera-sim (authors)",10,0.77271
+620119,4140,0.83634,2.2669,"u=7 expander, opera-sim (authors)",10,2.2669
+1933313,4548,2.5497,6.2204,"u=7 expander, opera-sim (authors)",10,6.2204
+3147330,2522,4.098,9.4272,"u=7 expander, opera-sim (authors)",10,9.4272
+4853634,1812,6.3307,15.565,"u=7 expander, opera-sim (authors)",10,15.565
+6901099,1685,9.0188,20.429,"u=7 expander, opera-sim (authors)",10,20.429
+9812271,1224,12.762,28.667,"u=7 expander, opera-sim (authors)",10,28.667
+15759080,547,20.691,48.062,"u=7 expander, opera-sim (authors)",10,48.062
+28589215,590,37.31,77.246,"u=7 expander, opera-sim (authors)",10,77.246
+4000,0,,,"u=7 expander, opera-sim (authors)",15,
+5971,4813,0.042565,0.1933,"u=7 expander, opera-sim (authors)",15,0.1933
+8722,4829,0.047025,0.19696,"u=7 expander, opera-sim (authors)",15,0.19696
+18614,2759,0.060923,0.23024,"u=7 expander, opera-sim (authors)",15,0.23024
+27563,6844,0.074546,0.27659,"u=7 expander, opera-sim (authors)",15,0.27659
+44871,8334,0.10508,0.38633,"u=7 expander, opera-sim (authors)",15,0.38633
+77113,6849,0.15671,0.52666,"u=7 expander, opera-sim (authors)",15,0.52666
+193593,4598,0.34867,1.1572,"u=7 expander, opera-sim (authors)",15,1.1572
+620119,6187,1.0612,3.2203,"u=7 expander, opera-sim (authors)",15,3.2203
+1933313,6950,3.2335,9.1814,"u=7 expander, opera-sim (authors)",15,9.1814
+3147330,3716,5.1941,14.879,"u=7 expander, opera-sim (authors)",15,14.879
+4853634,2678,7.943,20.383,"u=7 expander, opera-sim (authors)",15,20.383
+6901099,2563,11.388,27.873,"u=7 expander, opera-sim (authors)",15,27.873
+9812271,1862,15.69,36.47,"u=7 expander, opera-sim (authors)",15,36.47
+15759080,849,25.125,57.234,"u=7 expander, opera-sim (authors)",15,57.234
+28589215,944,46.319,97.062,"u=7 expander, opera-sim (authors)",15,97.062
+4000,0,,,"u=7 expander, opera-sim (authors)",20,
+5971,6609,0.068258,0.34263,"u=7 expander, opera-sim (authors)",20,0.34263
+8722,6446,0.075915,0.40141,"u=7 expander, opera-sim (authors)",20,0.40141
+18614,3569,0.096147,0.4962,"u=7 expander, opera-sim (authors)",20,0.4962
+27563,9153,0.11267,0.48191,"u=7 expander, opera-sim (authors)",20,0.48191
+44871,11094,0.15532,0.69681,"u=7 expander, opera-sim (authors)",20,0.69681
+77113,9075,0.22037,0.91315,"u=7 expander, opera-sim (authors)",20,0.91315
+193593,5955,0.48483,1.7996,"u=7 expander, opera-sim (authors)",20,1.7996
+620119,8249,1.4364,5.1546,"u=7 expander, opera-sim (authors)",20,5.1546
+1933313,9089,4.3845,14.742,"u=7 expander, opera-sim (authors)",20,14.742
+3147330,4994,7.079,23.237,"u=7 expander, opera-sim (authors)",20,23.237
+4853634,3623,10.995,34.261,"u=7 expander, opera-sim (authors)",20,34.261
+6901099,3364,14.989,43.104,"u=7 expander, opera-sim (authors)",20,43.104
+9812271,2529,21.613,60.045,"u=7 expander, opera-sim (authors)",20,60.045
+15759080,1101,34.432,88.512,"u=7 expander, opera-sim (authors)",20,88.512
+28589215,1201,61.333,138.46,"u=7 expander, opera-sim (authors)",20,138.46
+4000,0,,,"u=7 expander, opera-sim (authors)",25,
+5971,8146,0.17621,1.1537,"u=7 expander, opera-sim (authors)",25,1.1537
+8722,8183,0.19121,1.1729,"u=7 expander, opera-sim (authors)",25,1.1729
+18614,4461,0.22598,1.285,"u=7 expander, opera-sim (authors)",25,1.285
+27563,11438,0.2681,1.5763,"u=7 expander, opera-sim (authors)",25,1.5763
+44871,13758,0.3461,1.9902,"u=7 expander, opera-sim (authors)",25,1.9902
+77113,11272,0.47732,2.5803,"u=7 expander, opera-sim (authors)",25,2.5803
+193593,7492,1.0115,4.9385,"u=7 expander, opera-sim (authors)",25,4.9385
+620119,10129,2.8953,13.021,"u=7 expander, opera-sim (authors)",25,13.021
+1933313,11277,8.6454,38.58,"u=7 expander, opera-sim (authors)",25,38.58
+3147330,6248,13.723,55.226,"u=7 expander, opera-sim (authors)",25,55.226
+4853634,4385,21.114,84.413,"u=7 expander, opera-sim (authors)",25,84.413
+6901099,4060,30.181,121.17,"u=7 expander, opera-sim (authors)",25,121.17
+9812271,3124,41.395,147.08,"u=7 expander, opera-sim (authors)",25,147.08
+15759080,1343,65.576,244.89,"u=7 expander, opera-sim (authors)",25,244.89
+28589215,1314,117.45,470.25,"u=7 expander, opera-sim (authors)",25,470.25
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",1,
+5971,330,0.016565,0.022187,"3:1 folded Clos, opera-sim (authors)",1,0.016565
+8722,325,0.019338,0.042818,"3:1 folded Clos, opera-sim (authors)",1,0.019338
+18614,157,0.026622,0.041753,"3:1 folded Clos, opera-sim (authors)",1,0.026622
+27563,431,0.034972,0.058143,"3:1 folded Clos, opera-sim (authors)",1,0.034972
+44871,554,0.049878,0.087956,"3:1 folded Clos, opera-sim (authors)",1,0.049878
+77113,464,0.076919,0.1374,"3:1 folded Clos, opera-sim (authors)",1,0.076919
+193593,339,0.17519,0.33775,"3:1 folded Clos, opera-sim (authors)",1,0.17519
+620119,423,0.54639,1.0576,"3:1 folded Clos, opera-sim (authors)",1,0.54639
+1933313,480,1.6707,3.2345,"3:1 folded Clos, opera-sim (authors)",1,1.6707
+3147330,268,2.6862,3.5162,"3:1 folded Clos, opera-sim (authors)",1,2.6862
+4853634,194,4.2062,6.8775,"3:1 folded Clos, opera-sim (authors)",1,4.2062
+6901099,155,5.8793,7.4622,"3:1 folded Clos, opera-sim (authors)",1,5.8793
+9812271,112,8.4106,12.44,"3:1 folded Clos, opera-sim (authors)",1,8.4106
+15759080,62,13.442,17.31,"3:1 folded Clos, opera-sim (authors)",1,13.442
+28589215,68,24.119,25.588,"3:1 folded Clos, opera-sim (authors)",1,24.119
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",5,
+5971,1636,0.019056,0.044235,"3:1 folded Clos, opera-sim (authors)",5,0.044235
+8722,1570,0.022403,0.057097,"3:1 folded Clos, opera-sim (authors)",5,0.057097
+18614,918,0.030187,0.06507,"3:1 folded Clos, opera-sim (authors)",5,0.06507
+27563,2228,0.039204,0.079475,"3:1 folded Clos, opera-sim (authors)",5,0.079475
+44871,2764,0.057388,0.12533,"3:1 folded Clos, opera-sim (authors)",5,0.12533
+77113,2259,0.085598,0.17375,"3:1 folded Clos, opera-sim (authors)",5,0.17375
+193593,1481,0.19499,0.36825,"3:1 folded Clos, opera-sim (authors)",5,0.36825
+620119,2004,0.59755,1.3092,"3:1 folded Clos, opera-sim (authors)",5,1.3092
+1933313,2182,1.8281,3.5334,"3:1 folded Clos, opera-sim (authors)",5,3.5334
+3147330,1313,3.0036,5.8453,"3:1 folded Clos, opera-sim (authors)",5,5.8453
+4853634,854,4.5463,8.7862,"3:1 folded Clos, opera-sim (authors)",5,8.7862
+6901099,832,6.4962,12.433,"3:1 folded Clos, opera-sim (authors)",5,12.433
+9812271,649,9.1757,17.554,"3:1 folded Clos, opera-sim (authors)",5,17.554
+15759080,321,14.739,26.557,"3:1 folded Clos, opera-sim (authors)",5,26.557
+28589215,316,27.294,61.302,"3:1 folded Clos, opera-sim (authors)",5,61.302
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",10,
+5971,3409,0.024788,0.084496,"3:1 folded Clos, opera-sim (authors)",10,0.084496
+8722,3236,0.027961,0.090451,"3:1 folded Clos, opera-sim (authors)",10,0.090451
+18614,1771,0.037199,0.12212,"3:1 folded Clos, opera-sim (authors)",10,0.12212
+27563,4556,0.047443,0.15601,"3:1 folded Clos, opera-sim (authors)",10,0.15601
+44871,5705,0.066783,0.19196,"3:1 folded Clos, opera-sim (authors)",10,0.19196
+77113,4507,0.10037,0.28905,"3:1 folded Clos, opera-sim (authors)",10,0.28905
+193593,3041,0.2254,0.55588,"3:1 folded Clos, opera-sim (authors)",10,0.55588
+620119,3984,0.68789,1.658,"3:1 folded Clos, opera-sim (authors)",10,1.658
+1933313,4508,2.1256,5.1788,"3:1 folded Clos, opera-sim (authors)",10,5.1788
+3147330,2531,3.4244,8.4248,"3:1 folded Clos, opera-sim (authors)",10,8.4248
+4853634,1835,5.2949,12.252,"3:1 folded Clos, opera-sim (authors)",10,12.252
+6901099,1737,7.583,17.999,"3:1 folded Clos, opera-sim (authors)",10,17.999
+9812271,1231,10.675,25.734,"3:1 folded Clos, opera-sim (authors)",10,25.734
+15759080,567,17.469,36.944,"3:1 folded Clos, opera-sim (authors)",10,36.944
+28589215,588,30.839,54.238,"3:1 folded Clos, opera-sim (authors)",10,54.238
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",15,
+5971,4980,0.036338,0.15113,"3:1 folded Clos, opera-sim (authors)",15,0.15113
+8722,4787,0.040387,0.16906,"3:1 folded Clos, opera-sim (authors)",15,0.16906
+18614,2794,0.051032,0.21471,"3:1 folded Clos, opera-sim (authors)",15,0.21471
+27563,6819,0.061684,0.22252,"3:1 folded Clos, opera-sim (authors)",15,0.22252
+44871,8237,0.086547,0.28505,"3:1 folded Clos, opera-sim (authors)",15,0.28505
+77113,6780,0.12564,0.38007,"3:1 folded Clos, opera-sim (authors)",15,0.38007
+193593,4444,0.28628,0.83516,"3:1 folded Clos, opera-sim (authors)",15,0.83516
+620119,6306,0.85935,2.4123,"3:1 folded Clos, opera-sim (authors)",15,2.4123
+1933313,6862,2.6177,6.8491,"3:1 folded Clos, opera-sim (authors)",15,6.8491
+3147330,3845,4.2437,10.742,"3:1 folded Clos, opera-sim (authors)",15,10.742
+4853634,2719,6.5173,17.863,"3:1 folded Clos, opera-sim (authors)",15,17.863
+6901099,2457,9.3818,22.643,"3:1 folded Clos, opera-sim (authors)",15,22.643
+9812271,1948,13.177,31.128,"3:1 folded Clos, opera-sim (authors)",15,31.128
+15759080,846,20.941,44.717,"3:1 folded Clos, opera-sim (authors)",15,44.717
+28589215,888,37.845,70.883,"3:1 folded Clos, opera-sim (authors)",15,70.883
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",20,
+5971,6547,0.081888,0.49144,"3:1 folded Clos, opera-sim (authors)",20,0.49144
+8722,6694,0.088439,0.5138,"3:1 folded Clos, opera-sim (authors)",20,0.5138
+18614,3585,0.10052,0.54429,"3:1 folded Clos, opera-sim (authors)",20,0.54429
+27563,8998,0.11798,0.62591,"3:1 folded Clos, opera-sim (authors)",20,0.62591
+44871,10700,0.15974,0.80104,"3:1 folded Clos, opera-sim (authors)",20,0.80104
+77113,9187,0.21828,0.95709,"3:1 folded Clos, opera-sim (authors)",20,0.95709
+193593,5993,0.47715,2.1576,"3:1 folded Clos, opera-sim (authors)",20,2.1576
+620119,8295,1.4105,5.7086,"3:1 folded Clos, opera-sim (authors)",20,5.7086
+1933313,8953,4.2602,16.415,"3:1 folded Clos, opera-sim (authors)",20,16.415
+3147330,4906,6.921,25.046,"3:1 folded Clos, opera-sim (authors)",20,25.046
+4853634,3737,10.661,37.876,"3:1 folded Clos, opera-sim (authors)",20,37.876
+6901099,3519,14.752,49.587,"3:1 folded Clos, opera-sim (authors)",20,49.587
+9812271,2483,20.53,59.488,"3:1 folded Clos, opera-sim (authors)",20,59.488
+15759080,1092,33.608,93.179,"3:1 folded Clos, opera-sim (authors)",20,93.179
+28589215,1200,59.996,153.18,"3:1 folded Clos, opera-sim (authors)",20,153.18
+4000,0,,,"3:1 folded Clos, opera-sim (authors)",25,
+5971,8260,0.59056,3.2962,"3:1 folded Clos, opera-sim (authors)",25,3.2962
+8722,7998,0.58484,3.3009,"3:1 folded Clos, opera-sim (authors)",25,3.3009
+18614,4702,0.64929,3.4323,"3:1 folded Clos, opera-sim (authors)",25,3.4323
+27563,11500,0.70416,3.7729,"3:1 folded Clos, opera-sim (authors)",25,3.7729
+44871,13615,1.0478,5.7477,"3:1 folded Clos, opera-sim (authors)",25,5.7477
+77113,11247,1.2514,6.2198,"3:1 folded Clos, opera-sim (authors)",25,6.2198
+193593,7308,2.7775,14.241,"3:1 folded Clos, opera-sim (authors)",25,14.241
+620119,10208,7.913,39.595,"3:1 folded Clos, opera-sim (authors)",25,39.595
+1933313,10735,22.986,112.38,"3:1 folded Clos, opera-sim (authors)",25,112.38
+3147330,5905,35.834,177.92,"3:1 folded Clos, opera-sim (authors)",25,177.92
+4853634,3938,51.436,245.84,"3:1 folded Clos, opera-sim (authors)",25,245.84
+6901099,3572,67.091,302.92,"3:1 folded Clos, opera-sim (authors)",25,302.92
+9812271,2552,88.131,373.64,"3:1 folded Clos, opera-sim (authors)",25,373.64
+15759080,1033,131.12,530.88,"3:1 folded Clos, opera-sim (authors)",25,530.88
+28589215,867,200.63,698.43,"3:1 folded Clos, opera-sim (authors)",25,698.43

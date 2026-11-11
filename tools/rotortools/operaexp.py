@@ -21,9 +21,11 @@ from rotortools.fctstats import per_size
 from rotortools.packet import run_packet
 from rotortools.workloads import opera_sim_dir, read_htsim
 
-LOAD_COLORS = {1: ex.SERIES[0], 5: ex.SERIES[1], 10: ex.SERIES[1], 15: ex.SERIES[2], 20: ex.SERIES[3],
-               25: ex.SERIES[2], 30: ex.SERIES[3], 40: ex.SERIES[4]}
-MARKERS = {1: "o", 5: "s", 10: "s", 15: "D", 20: "^", 25: "D", 30: "^", 40: "v"}
+# One fixed color + marker per load across Figs 7-9 (palette order, validated: dataviz 8-slot
+# categorical), so the same load never shares a style with another in any figure.
+_LOADS = [1, 5, 10, 15, 20, 25, 30, 40]
+LOAD_COLORS = dict(zip(_LOADS, ex.SERIES + ["#008300", "#6250d6", "#e34948"]))
+MARKERS = dict(zip(_LOADS, ["o", "s", "^", "D", "v", "P", "X", "h"]))
 
 
 def opera_net(raw: Path):
