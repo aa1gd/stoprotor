@@ -735,4 +735,4 @@ Format:
   - Every arrowhead is a fixed 11 px. The line now stops where the head begins, so the head's
     tip is never covered by the line.
 - Evidence: node 104 pass; headless-Chrome screenshots of RotorNet 3 and Opera D.
-- Left: Godwin's sign-off on the look.
+- Signed off by Godwin (2026-11-11): "looks good, merge it."
