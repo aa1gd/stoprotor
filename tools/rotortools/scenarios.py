@@ -1,8 +1,9 @@
 """Teaching scenarios for the visualizer (PLAN 2.2): traces + "what to watch for" guides.
 
-    python3 -m rotortools.scenarios            # (re)generate viz/scenarios/rotornet/* + index.json
+    python3 -m rotortools.scenarios            # (re)generate viz/scenarios/{rotornet,opera}/* + index.json
 
-Each scenario is a small fluid RotorNet run (4-8 racks, a few cycles). Facts quoted in the
+Each RotorNet scenario is a small fluid run (4-8 racks, a few cycles); the Opera ones (PLAN 4.1)
+are schedule-only slice traces. Facts quoted in the
 guide text (drain times, throughputs, accepted amounts...) are computed from the simulation
 output here, so the text cannot drift from the data. Tour stops are deep links the visualizer
 turns into buttons: {label, step (0-based), rack, focus, kinds, which, text}.
@@ -79,16 +80,96 @@ def _mean_thr(t: dict, upto: int | None = None) -> float:
     return float(np.mean([s["throughput_active"] for s in steps]))
 
 
+def _next_direct(lay, k: int, a: int, b: int) -> tuple[int, int]:
+    """(slices ahead, switch) of the next slice >= k in which some switch connects a and b."""
+    for j in range(k, k + lay.n_slices):
+        jj = j % lay.n_slices
+        for sw in range(lay.n_switches):
+            if lay.per_switch[sw][lay.matching_index(sw, jj)][a] == b:
+                return j - k, sw
+    raise AssertionError(f"{a}-{b} never directly connected")
+
+
+def _opera_scenarios(add) -> None:
+    """PLAN 4.1 (stage A): schedule-only Opera slice traces. Every number in the text is computed
+    from the layout (routes = rotortools.opera.routes_bfs, which the viewer's path tool equals)."""
+    from rotortools import opera as op
+    from rotortools.operasim import OPERA_TOPOLOGY
+    from rotortools.trace import make_opera_trace
+    from rotortools.workloads import opera_sim_dir
+
+    def path_stats(routes):
+        means = [np.mean([len(h) for h in r.values()]) for r in routes]
+        return min(means), max(means), max(len(h) for r in routes for h in r.values())
+
+    # A: 8 racks, u = 4 (2 matchings per switch), 100 us slices -------------------------------
+    lay = op.opera_layout(8, 4, seed=1)
+    t = make_opera_trace(lay, SLOT_NS, RECONF_NS, cycles=2,
+                         description="Opera, 8 racks, u = 4, seed 1, 100 us slices")
+    validate(t)
+    routes = op.routes_bfs(lay)
+    lo, hi, mx = path_stats(routes)
+    a, b = 0, 5
+    ahead, sw = _next_direct(lay, 0, a, b)
+    p0 = routes[0][(a, b)]
+    assert len(p0) > 1 and ahead > 0, "slice 1: 0->5 is indirect; direct later"
+    assert routes[ahead][(a, b)] == [sw] and lay.reconfiguring_after(ahead) != sw, "direct slice: 1 hop on it"
+    add("1-slices-8racks.trace.json", "Opera A · Slices of an 8-rack Opera (schedule only)", t,
+        "8 racks, u = 4 rotor switches with 2 matchings each, 100 µs slices (our generator, seed 1); 2 cycles of "
+        "8 slices. The switches reconfigure one at a time, offset by one slice (Opera Fig 6), so in every slice "
+        "the other 3 form an expander that carries low-latency traffic.",
+        ["Exactly one switch is dashed in every slice: it reconfigures in the last 10 µs of the slice, so "
+         "low-latency paths avoid it for the whole slice (the purple path never uses a dashed chord).",
+         "Step through slices with the same source and destination: the low-latency path changes every slice, "
+         "while the direct circuit appears once per cycle (the 'next direct circuit' countdown).",
+         f"The timeline shows the expander's path length per slice: {lo:.1f}–{hi:.1f} hops on average over all "
+         f"rack pairs, never more than {mx}."],
+        [{"label": f"Slice 1: path avoids S{lay.reconfiguring_after(0)}", "step": 0, "rack": a, "dst": b,
+          "text": f"Rack {a} to {b} takes {len(p0)} hops (via " + " and ".join(f"S{x}" for x in p0) +
+                  f"); the direct {a}–{b} circuit comes in {ahead} slices on S{sw}."},
+         {"label": f"Slice {ahead + 1}: direct circuit", "step": ahead, "rack": a, "dst": b,
+          "text": f"Now S{sw} connects {a} and {b} directly: the path is 1 hop. Bulk traffic for {a}→{b} "
+                  f"would go now."}],
+        sub="opera")
+
+    # B: the authors' 108-rack topology file ---------------------------------------------------
+    lay, _ = op.load_opera_sim(opera_sim_dir() / OPERA_TOPOLOGY)
+    sl, r = int(round(lay.timing_ns["slice_ns"])), int(round(lay.timing_ns["r_ns"]))
+    t = make_opera_trace(lay, sl, r, description="The authors' Opera topology file: 108 racks, u = 6, 60.5 us slices")
+    validate(t)
+    routes = op.routes_bfs(lay)
+    lo, hi, mx = path_stats(routes)
+    a, b = 0, lay.n_racks - 1
+    ahead, sw = _next_direct(lay, 0, a, b)
+    worst = max(_next_direct(lay, 0, a, x)[0] for x in range(1, lay.n_racks))
+    p0, p2 = routes[0][(a, b)], routes[2][(a, b)]
+    assert p0 != p2, "the path changes between slice 1 and 3"
+    add("2-authors-108racks.trace.json", "Opera B · The authors' 108-rack Opera (schedule only)", t,
+        "The authors' topology file (opera-sim dynexp_N=108_k=12_1path): 108 racks, u = 6 switches with 18 "
+        f"matchings each, {sl / 1000:g} µs slices, one {lay.n_slices * sl / 1e6:.3f} ms cycle of {lay.n_slices} slices.",
+        [f"Mean path length is {lo:.2f}–{hi:.2f} hops in every slice and never exceeds {mx} (Opera Fig 4; "
+         "Sec 4.1: 'worst case 5 hops').",
+         f"Pick a far rack pair: the direct circuit can be most of a cycle away (from rack 0, up to {worst} of "
+         f"{lay.n_slices} slices), which is why bulk traffic, not low-latency traffic, waits for it."],
+        [{"label": f"Slice 1: {len(p0)} hops now", "step": 0, "rack": a, "dst": b,
+          "text": f"Rack {a} to rack {b} takes a {len(p0)}-hop expander path in this slice; their direct circuit "
+                  f"(S{sw}) is {ahead} slices ({ahead * sl / 1e6:.1f} ms) away."},
+         {"label": "Slice 3: a different path", "step": 2, "rack": a, "dst": b,
+          "text": f"Two slices later the expander has changed: the path is now {len(p2)} hops through different "
+                  "racks and switches."}],
+        sub="opera")
+
+
 def build(out: Path = OUT) -> list[dict]:
     """Regenerate every scenario into `out` (default viz/scenarios); returns the index entries."""
     lay8 = tp.rotornet_layout(8, 4)
     s8 = tp.to_schedule(lay8, SLOT_NS, RECONF_NS)
     entries = []
 
-    def add(fname, title, trace, summary, watch, tour):
-        (out / "rotornet").mkdir(parents=True, exist_ok=True)
-        (out / "rotornet" / fname).write_text(json.dumps(trace, separators=(",", ":")))
-        entries.append({"file": f"rotornet/{fname}", "title": title, "summary": summary,
+    def add(fname, title, trace, summary, watch, tour, sub="rotornet"):
+        (out / sub).mkdir(parents=True, exist_ok=True)
+        (out / sub / fname).write_text(json.dumps(trace, separators=(",", ":")))
+        entries.append({"file": f"{sub}/{fname}", "title": title, "summary": summary,
                         "watch": watch, "tour": tour})
 
     # 1 ---------------------------------------------------------------- uniform: one-hop optimal
@@ -207,6 +288,7 @@ def build(out: Path = OUT) -> list[dict]:
          f"Everything drains by slot {drained_slot(t)}."],
         [])
 
+    _opera_scenarios(add)
     (out / "index.json").write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n")
     return entries
 

@@ -164,22 +164,22 @@
   "watch": [
    "Exactly one switch is dashed in every slice: it reconfigures in the last 10 µs of the slice, so low-latency paths avoid it for the whole slice (the purple path never uses a dashed chord).",
    "Step through slices with the same source and destination: the low-latency path changes every slice, while the direct circuit appears once per cycle (the 'next direct circuit' countdown).",
-   "The timeline shows the expander's path length per slice: 1.7–2.3 hops on average over all rack pairs, never more than 5."
+   "The timeline shows the expander's path length per slice: 1.7–2.2 hops on average over all rack pairs, never more than 5."
   ],
   "tour": [
    {
     "label": "Slice 1: path avoids S1",
     "step": 0,
     "rack": 0,
-    "text": "Rack 0 to 5 takes 2 hops via S2 and S0; the direct 0–5 circuit comes in 2 slices on S2.",
-    "dst": 5
+    "dst": 5,
+    "text": "Rack 0 to 5 takes 2 hops (via S2 and S0); the direct 0–5 circuit comes in 2 slices on S2."
    },
    {
     "label": "Slice 3: direct circuit",
     "step": 2,
     "rack": 0,
-    "text": "Now S2 connects 0 and 5 directly: the path is 1 hop. Bulk traffic for 0→5 would go now.",
-    "dst": 5
+    "dst": 5,
+    "text": "Now S2 connects 0 and 5 directly: the path is 1 hop. Bulk traffic for 0→5 would go now."
    }
   ]
  },
