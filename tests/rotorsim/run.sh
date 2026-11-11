@@ -58,6 +58,31 @@ if fails:
     sys.exit(f"ROTORSIM FAIL: {fails}")
 PY
 
+echo "generated RotorNet schedules (PLAN 1.2), 2 full cycles each:"
+gen="$(mktemp -d)"
+python3 -m rotortools.topology --racks 8 --switches 4 --slot-ns 100000 --reconfig-ns 10000 -o "$gen/rn8.sched" >/dev/null
+python3 -m rotortools.topology --crossover16 --slot-ns 100000 --reconfig-ns 10000 -o "$gen/x16.sched" >/dev/null
+python3 - "$(run "$gen/rn8.sched" 400us 0)" "$(run "$gen/x16.sched" 800us 0)" <<'PY'
+import re, sys
+for label, out, n in (("8 racks / 4 switches (N_m=2, 1 idle slot)", sys.argv[1], 8),
+                      ("crossover16 (authors' 16-rack matchings)", sys.argv[2], 16)):
+    frm, drops, mism = {}, 0, 0
+    for line in out.splitlines():
+        m = re.match(r"ROTORSIM rack (\d+): .* from=\{([^}]*)\} mismatches=(\d+)", line)
+        if m:
+            frm[int(m[1])] = dict(tuple(map(int, kv.split(":"))) for kv in m[2].split(",") if kv)
+            mism += int(m[3])
+        m = re.match(r"ROTORSIM switch \d+: forwarded=\d+ dropped=(\d+)", line)
+        if m:
+            drops += int(m[1])
+    ok = (len(frm) == n and mism == 0 and drops == 0 and
+          all(f == {p: 2 for p in range(n) if p != r} for r, f in frm.items()))
+    print(f"  [{'ok' if ok else 'FAIL'}] {label}: every rack hears every peer exactly twice, "
+          f"drops={drops}, mismatches={mism}")
+    if not ok:
+        sys.exit("ROTORSIM FAIL: generated schedule")
+PY
+
 echo "bad_asymmetric (invalid schedule must be rejected by both validators):"
 bad=configs/test/bad_asymmetric.sched
 # (a) Python side: rotortools.schedule.read_schedule, used by the SST config.

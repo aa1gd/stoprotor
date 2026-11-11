@@ -205,3 +205,33 @@ Format:
   - hosts stay inside `Rack`;
   - the visualizer steps per timeslot.
 - **Follow-ups:** next is P1.2 (RotorNet matching and schedule generators).
+
+## 2026-11-10 — P1.2 RotorNet matching and schedule generator
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.2-rotornet-schedules`
+- **Done:** `tools/rotortools/topology.py` provides:
+  - `circle_factorization(n)`: a 1-factorization of K_n. Odd n gets one idle rack per
+    matching.
+  - `rotornet_layout(N_R, N_sw, seed)`: consecutive matchings per switch, padded with idle
+    matchings so that all switches stay in lockstep; the seed shuffles matching order and
+    rack labels.
+  - `crossover16_layout()`: the authors' exact Fig 8a matchings. Each of their four
+    permutation terms becomes one switch; switch 3 is idle in slot 4.
+  - `to_schedule()` (offset 0, RotorNet Fig 3), `fill_factor()`, and a CLI:
+    `python3 -m rotortools.topology`.
+- **Evidence:** 22 new pytest tests:
+  - 1-factorization for n = 2 to 256 (every ordered pair exactly once);
+  - fill factor 0.9375 for (16, 4) and 255/256 for (256, 32);
+  - layouts cover every pair once per cycle;
+  - **crossover16 equals, slot by slot, the adjacency produced by the authors' Octave
+    construction.**
+
+  SST runs (`tests/rotorsim/run.sh`) over 2 cycles: 8 racks with 4 switches, and
+  crossover16. Every rack hears every peer exactly twice, with no drops and no mismatches.
+  Scale check: one cycle of 256 racks and 32 switches takes 0.78 s and 124 MB peak.
+- **Notes:**
+  - Each component parses its own copy of the schedule (about 70 MB of the 124 MB at 256
+    racks). If memory becomes a problem, share one copy per process.
+  - `RotorLB.m` visits peers in increasing rack index (`find`); SST RotorLB (1.4) must
+    iterate in the same order.
+- **Follow-ups:** next is P1.3 (rotor switching and one-hop direct forwarding in fluid mode).

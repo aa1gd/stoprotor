@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.2 done |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -217,7 +217,7 @@ docs/papers/                 # the PDFs
   (`tests/rotorsim/run.sh`), along with 4-rack, staggered-switch, and invalid-schedule
   cases.
 
-### ☐ 1.2 RotorNet matching and schedule generator
+### ☑ 1.2 RotorNet matching and schedule generator
 - **Deliverables:** `rotortools.topology.rotornet(N_R, N_sw)`, which produces `N_R − 1`
   disjoint symmetric matchings (1-factorization, circle method) distributed over `N_sw`
   switches, and computes the fill factor. Also add `rotornet_crossover16()`, which
