@@ -118,6 +118,18 @@ RUN apt-get update \
  && git -C "${ROTORNET_REF}" checkout --quiet "${ROTORNET_COMMIT}" \
  && rm -rf "${ROTORNET_REF}/.git"
 
+# ---- Python analysis toolchain (PLAN 0.4) ----------------------------------------------------
+# Ubuntu-packaged versions (no pip: avoids PEP 668 and keeps builds reproducible from apt).
+# Our own package lives in the bind-mounted repo at /work/tools/rotortools, so it is put on
+# PYTHONPATH rather than installed; edits take effect without rebuilding the image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      python3-numpy python3-scipy python3-pandas python3-matplotlib python3-networkx \
+      python3-yaml python3-pytest \
+ && rm -rf /var/lib/apt/lists/*
+ENV PYTHONPATH=/work/tools \
+    MPLBACKEND=Agg
+
 # ---- Non-root user ------------------------------------------------------------------------
 # Ubuntu 24.04 ships a default `ubuntu` user at UID 1000; replace it with `dev`.
 # Rootless podman runs with --userns=keep-id so the host UID maps to `dev` and files written

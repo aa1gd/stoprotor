@@ -17,7 +17,7 @@
 
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
-| 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ◐ 0.1–0.3, 0.5 done |
+| 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
@@ -178,7 +178,7 @@ docs/papers/                 # the PDFs
   reproducing the published Fig 7 FCTs exactly (202/202 flows). Opera matches only 4/12,
   because of the topology file; see deviation #4.
 
-### ☐ 0.4 Python tooling, workloads, and tests
+### ☑ 0.4 Python tooling, workloads, and tests
 - **Deliverables:** the `tools/rotortools` package (installed in the image), with numpy,
   scipy, pandas, matplotlib, networkx, and pytest. Also add a workload module that
   loads the Datamining, Websearch, and FB Hadoop CDFs from opera-sim and samples flow
