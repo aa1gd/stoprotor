@@ -1,0 +1,18 @@
+# Opera Fig 9: Websearch FCT vs flow size. Inputs: the authors' flow files (1 s of arrivals) and
+# published opera-sim outputs (commit c098613). Authors' Opera run.sh: -cutoff 30000000
+# -rlbflow 100000 (no 100 KB flows exist in these files) with the 5-path topology (not published;
+# we use the 1-path file, deviation #14).
+loads:
+  1:  {window_s: 1.0, drain_s: 0.1}
+  5:  {window_s: 1.0, drain_s: 0.1}
+  10: {window_s: 1.0, drain_s: 0.2}
+opera_flows: "Figure9_websearch/opera/traffic_gen/flows_{load}percLLload_1sec_648hosts.htsim"
+opera_published: "Figure9_websearch/opera/sim/FCT_cwnd20_{load}perc_LL_5paths.txt"
+baselines:
+  "u=7 expander": {file: "Figure9_websearch/u7_expander/sim/FCT_exp_cwnd30_q46_{load}perc_VLB0.txt", loads: [1, 5, 10, 15, 20, 25]}
+  "3:1 folded Clos": {file: "Figure9_websearch/3to1_clos/sim/FCT_3to1_cwnd30_{load}perc.txt", loads: [1, 5, 10, 15, 20, 25]}
+cutoff_bytes: 30000000
+rlbflow: 100000
+rlb_epsilon_ns: 48800
+seed: 1
+quick: {loads: {1: {window_s: 0.02, drain_s: 0.02}}}

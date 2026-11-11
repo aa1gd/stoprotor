@@ -16,6 +16,16 @@ tmp.write_text(yaml.safe_dump(cfg))
 PY
 STOPROTOR_FIG8BC_PARAMS="$STOPROTOR_RESULTS_DIR/fig8bc_params.yaml" python3 experiments/rotornet/fig8bc/run.py > /dev/null
 echo "  opera fig4 (108 racks, ~10 s)";  python3 experiments/opera/fig4/run.py > /dev/null
+if [ -d .cache/opera-sim-fig7/Figure7_datamining ]; then   # authors' published files (fetched by the full runs)
+  echo "  opera fig7, fig9 --quick (648 hosts, 20 ms of arrivals)"
+  python3 experiments/opera/fig7/run.py --quick > /dev/null
+  python3 experiments/opera/fig9/run.py --quick > /dev/null
+  for f in opera/fig7/fig7.png opera/fig9/fig9.png; do
+    test -s "$STOPROTOR_RESULTS_DIR/$f" || { echo "EXPERIMENTS FAIL: missing $f"; exit 1; }
+  done
+else
+  echo "  opera fig7, fig9: SKIPPED (no .cache/opera-sim-fig7; run experiments/opera/fig7/run.py once to fetch)"
+fi
 for f in opera/fig4/fig4.png rotornet/fig8a/fig8a.png rotornet/fig9_fig11/fig9a.png rotornet/fig9_fig11/fig11b.png rotornet/fig8bc/fig8b.png; do
   test -s "$STOPROTOR_RESULTS_DIR/$f" || { echo "EXPERIMENTS FAIL: missing $f"; exit 1; }
 done

@@ -1,0 +1,14 @@
+# Opera Fig 8: 100 KB all-to-all shuffle (every host to every host in other racks, all at t = 0).
+# Inputs and baselines are the authors' published files (opera-sim Figure8_shuffle, commit c098613).
+flows: Figure8_shuffle/opera/traffic_gen/flows_100kB_648hosts.htsim
+baselines:   # published opera-sim outputs: FCT + Util (1 ms) lines
+  "Opera, opera-sim (authors, 1 path)": Figure8_shuffle/opera/sim/output_100kB_opera_1path_1hopOnly.txt
+  "u=7 expander, opera-sim (authors)": Figure8_shuffle/u7_expander/sim/output_100kB_pull1_cwnd40_q46.txt
+  "3:1 folded Clos, opera-sim (authors)": Figure8_shuffle/3to1_clos/sim/output_100kB_3to1_pull1_cwnd40_q60.txt
+# Our run: authors' topology file and timing (deviation #10 decision: file timing), every flow
+# bulk (run.sh passes no -cutoff, so opera-sim's cutoff is 0: all RotorLB), RLB epsilon 48.8 us.
+stop_ms: 150
+util_period_ns: 1000000
+rlb_epsilon_ns: 48800
+seed: 1
+paper: {opera_p99_ms: 60, baselines_p99_ms: [223, 227]}   # Opera Sec 5.3 (Fig 8)

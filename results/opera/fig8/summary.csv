@@ -1,0 +1,5 @@
+network,flows_done,median_fct_ms,p99_fct_ms,max_fct_ms,peak_util,wall_min,peak_mb
+"Opera, opera-sim (authors, 1 path)",416016,59.14,64.43,64.58,0.9699,,
+"u=7 expander, opera-sim (authors)",378398,178,223.5,236.6,0.2555,,
+"3:1 folded Clos, opera-sim (authors)",412190,182.5,226.5,228.9,0.2358,,
+"Opera, rotorsim (ours, SST)",416016,58.16,64.33,68.97,0.95,4.768,1590

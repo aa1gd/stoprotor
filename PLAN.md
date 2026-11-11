@@ -20,7 +20,7 @@
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
-| 3 | Opera in SST and replication of the paper's results | 11/22 | ◐ 3.1–3.5 done |
+| 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
 | 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
@@ -393,7 +393,7 @@ docs/papers/                 # the PDFs
 - **Accept when:** median and p99 FCT agree within ~20% per flow-size bucket, or the
   gaps are explained.
 
-### ☐ 3.6 Opera replication experiments
+### ☑ 3.6 Opera replication experiments
 - **Core:**
   - **Fig 4:** done in 3.1.
   - **Fig 7:** Datamining FCT versus flow size at loads of 1, 10, 25, 30, and 40% for
@@ -414,6 +414,15 @@ docs/papers/                 # the PDFs
 - **Note on runtime:** 648-host packet-level runs can take hours. Start with short
   durations, use SST multithreading (`-n`), and record wall-clock times in the results
   doc.
+- **Done (2026-11-11):** Figs 7, 8, 9 at full scale (648 hosts) from the authors' own flow
+  files, topology file and timing; baselines and the authors' Opera curve from their published
+  outputs (D15); `plotter.m` statistics ported (`rotortools.fctstats`). Fig 8: p99 64.3 ms vs
+  the published 64.4 ms (baselines 223–227 ms). Fig 7: low-latency flows match the published runs
+  per flow within 2% up to 40% load, with bulk equal to opera-sim built from the pinned
+  commit (whose published files differ). Fig 9: trend reproduced; 1.2–1.7× gap at 5–10% traced to
+  the unpublished 5-path topology. Arrival windows instead of 10 s (deviation #14). Wall
+  times are in `docs/results/opera.md` (single-threaded SST was enough: ≤ 1 h, ≤ 3.8 GB per
+  figure). Stretch items not done.
 
 ---
 

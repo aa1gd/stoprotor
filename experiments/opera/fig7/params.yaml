@@ -1,0 +1,21 @@
+# Opera Fig 7: Datamining FCT vs flow size. Mean FCT at 1% load, 99th percentile at the others
+# (the authors' plotter.m). Inputs are the authors' flow files (10 s of Poisson arrivals each) and
+# their published opera-sim outputs (Opera, u = 7 expander, 3:1 Clos), commit c098613.
+# Our runs simulate only the first `window_s` seconds of arrivals (laptop budget, deviation #14),
+# then keep running `drain_s` so long flows can finish. Every comparison with the authors' Opera
+# uses exactly the flows that started inside the window.
+loads:                       # load (%): our arrival window and drain (s)
+  1:  {window_s: 2.0, drain_s: 1.0}
+  10: {window_s: 0.4, drain_s: 0.6}
+  25: {window_s: 0.15, drain_s: 0.6}
+  30: {window_s: 0.12, drain_s: 0.6}
+  40: {window_s: 0.1, drain_s: 0.6}
+opera_flows: "Figure7_datamining/opera/traffic_gen/flows_{load}percLoad_10sec_648hosts.htsim"
+opera_published: "Figure7_datamining/opera/sim/FCT_pfab_cwnd20_{load}perc.txt"
+baselines:   # published only for these loads
+  "u=7 expander": {file: "Figure7_datamining/u7_expander/sim/FCT_exp_pfab_cwnd30_q46_{load}perc_VLB0.txt", loads: [1, 10, 25]}
+  "3:1 folded Clos": {file: "Figure7_datamining/3to1_clos/sim/FCT_3to1_pfab_cwnd30_{load}perc.txt", loads: [1, 10, 25]}
+cutoff_bytes: 15000000       # opera run.sh: -cutoff 15000000
+rlb_epsilon_ns: 48800
+seed: 1
+quick: {loads: {1: {window_s: 0.02, drain_s: 0.05}}}

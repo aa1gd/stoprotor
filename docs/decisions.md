@@ -92,3 +92,13 @@ shares. We don't adapt our per-rack RotorLB from step 1.4. Reason: steps 3.5 and
 against opera-sim and the paper, so the algorithm must be the same. StopRotor changes *when*
 circuits change, not how RLB allocates within one. The same master runs the non-hybrid RotorNet
 mode: all switches at every slot.
+
+## D15 (2026-11-11) — Opera figures: baselines and reference come from the authors' published outputs
+For Figs 7–9 the u = 7 expander and 3:1 Clos curves, and the authors' Opera curve we compare
+against, are read from opera-sim's published FCT/Util files (repo commit `c098613`, fetched with a
+sparse checkout into `.cache/opera-sim-fig7` by `rotortools.operasim.published`). We don't re-run
+opera-sim for them. Reason: the step-0.3 container build reproduces the published 3:1 Clos FCTs
+exactly (202/202 flows), so re-running would spend hours of laptop time to regenerate the same
+numbers. Our runs use the authors' own flow files, so every flow in our output has a counterpart
+in theirs. Statistics follow their `plotter.m` (mean at 1% load, 99th percentile otherwise,
+`sorted[round(p·n)]`, `rotortools.fctstats`).

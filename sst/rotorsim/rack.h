@@ -67,6 +67,7 @@ public:
         { "seed", "Packet mode: seed for the queue-trimming coin flips", "1" },
         { "rlb_slot", "Packet mode + RlbMaster: usable circuit time per commit, (u-1)*slice + epsilon", "0ns" },
         { "uplink_latency", "Packet mode: ToR -> rotor switch propagation (must equal the SST link latency)", "250ns" },
+        { "util_period", "Packet mode: write rack<n>_util.txt, bytes sent to hosts per period (0 = off)", "0ns" },
         { "rlb_max_pkts", "Packet mode + RlbMaster: packet slots per host per circuit (opera-sim _max_pkts)", "0" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
