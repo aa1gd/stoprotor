@@ -134,19 +134,21 @@ public:
     void onSlotStart(const std::vector<std::pair<int, int>>& circuits) override;
     bool onReceive(DataEvent* ev, int uplink) override;
     void finish() override;
-    void onSlotEnd() override { mergeHeld(); }
+    void onSlotEnd() override;
     const std::vector<std::vector<double>>* held() const override { return &hold_; }
 
 private:
     struct Chunk
     {
-        int64_t slot;  // slot in which the first hop arrived here
+        int64_t slot;   // slot in which the first hop arrived here
         double  bytes;
+        double  offset; // position of the first hop within its slot, as "remaining capacity
+                        // before it was sent" / C (RotorLB_latency.m's queues{c,4} / linkcap)
     };
     void     mergeHeld();
     void     allocateAndAccept();
     void     forwardIndirect();
-    void     consumeChunks(int src, int dst, double bytes);
+    void     consumeChunks(int src, int dst, double bytes, double& cursor_bytes, double circuit_bytes);
     int64_t  slotIndex() const;
     DataEvent* newEvent(uint8_t kind, int dst) const;
 
@@ -160,6 +162,12 @@ private:
     // ~600 B per empty deque in libstdc++ (~10 GB at 256 racks x 256 racks).
     std::map<std::pair<int, int>, std::deque<Chunk>> chunks_;
     std::map<int64_t, double>        delay_hist_;      // slots from first hop to delivery -> bytes
+    // Fine-grained subflow delivery time (RotorNet Fig 9; RotorLB_latency.m's definition), in
+    // slots, binned at 1/kDeliveryBinsPerSlot: bin -> (number of subflow pieces, bytes).
+    static constexpr int kDeliveryBinsPerSlot = 64;
+    std::map<int64_t, std::pair<uint64_t, double>> delivery_hist_;
+    double                           delivery_max_slots_ = 0;
+    std::vector<std::pair<int64_t, double>> buffer_by_slot_; // (slot, stored two-hop bytes at slot end)
     int64_t                          slot_ = 0;
 };
 

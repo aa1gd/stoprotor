@@ -422,3 +422,65 @@ Format:
     regenerating gives files identical to the committed ones.
   - `node --test tests/viz/`: 21 tests over all six traces.
 - **Needs:** Godwin or Isabel to step through each scenario and sign off (PLAN 2.2).
+- **Signed off:** Godwin, 2026-11-11 ("the visualizer looks good").
+
+## 2026-11-10 — P1.6 RotorNet replication experiments
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.6-rotornet-figures`
+- **Done:**
+  - Experiments (one directory per figure, `params.yaml` plus `run.py`, CSV and PNG output
+    under `results/rotornet/`):
+    - `fig8a`: 16 racks, 93 realizations × 25 densities;
+    - `fig9_fig11`: 256 racks, 12 × 36 densities; one sweep produces Figs 9 and 11;
+    - `fig8bc`: reuses the `fig9_fig11` runs.
+  - Supporting code:
+    - `rotortools.lp` computes the ideal packet switch (bipartite matching) and our RotorNet
+      LP bound; the authors' LP data isn't published.
+    - `topology.rotornet_crossover(256)` gives the authors' exact 256-rack matchings.
+    - RotorLB now records the per-slot two-hop buffer (Fig 11) and the fine-grained subflow
+      delivery time per `RotorLB_latency.m` (Fig 9).
+    - `rotortools.experiment` provides plot style (validated palette, legend below the
+      plot), parallel map, and `STOPROTOR_RESULTS_DIR`.
+    - `tests/experiments/run.sh` smoke-runs every experiment.
+  - `docs/results/rotornet.md` puts the paper's values next to ours.
+- **Evidence** (details in `docs/results/rotornet.md`):
+  - **Fig 8a:** RotorLB minimum 0.561 vs ≈ 0.57; endpoints 0.9375. RotorLB/LP is 0.946–1.0.
+    Our LP is 0.03–0.05 below the paper's LP at density 0.05–0.3 (#6).
+  - **Fig 9:** no subflow exceeds N_m + 1 = 9 slots at any density (worst = 9.000). The
+    average is 3.82 vs ≈ 3.65 (#7).
+  - **Fig 11:** worst-case peak 361 MB at density 0.02 (paper ≈ 350–400), falling linearly;
+    average 162 MB vs ≈ 160.
+  - **Fig 8b/c:** minimum 0.505 (the factor-of-two floor) near density 0.02, linear rise to
+    0.996.
+- **Resources:**
+  - Fig 8a takes 3.5 min with 4 workers.
+  - The 256-rack sweep took 82 min with 2 workers at ≤ 1.4 GB each. Godwin approved this
+    run, as required for runs over 10 min.
+- **Not done (optional stretch):** Fig 10 (flow-level FCT) and Fig 12 (responsiveness).
+
+## 2026-11-10 — P3.1 Opera topology and slice schedule
+- Author/session: Godwin (Claude Code), worktree while the P1.6 sweep ran.
+- Done: `tools/rotortools/opera.py`: `load_opera_sim` (authors' htsim topology file: 108 racks,
+  6 switches x 18 matchings, 324 subslices), `opera_layout` (our generator, D11), `to_schedule`
+  (offset Opera schedule: dwell u slices, switch s offset s slices), per-slice routing graphs (u - 1
+  switches), connectivity / path-length / pair-coverage analysis, CLI `python3 -m rotortools.opera`.
+  `experiments/opera/fig4/` (results in `results/opera/fig4/`, 14 s). The PLAN's
+  `rotortools.topology.opera(N, u, seed)` lives in its own module as `rotortools.opera.opera_layout`.
+- Evidence: imported schedule reproduces **all 324 subslices x 648 ports exactly**; all 108 slices
+  connected; every pair directly connected once per cycle; path-length CDF {1: 0.046, 2: 0.214,
+  3: 0.643, 4: 0.985, 5: 1.0} vs paper Fig 4 ≈ {0.03, 0.20, 0.65, 1.0} and Sec 4.1 "worst case 5
+  hops"; our generator: identical within 0.001; u=7 expander {0.054, 0.333, 0.92, 1.0} vs ≈ {0.04,
+  0.33, 0.95, 1.0}; 3:1 Clos {2: 0.075, 4: 1.0}. SST: one 6.534 ms cycle of the imported Opera:
+  every rack hears all 107 peers, 0 drops, 0 mismatches, 0.19 s. Cycle = 10.8 ms at 100 µs slices.
+- Finding: authors' file uses 60.5 µs slices, not the paper's 100 µs (deviation #10).
+
+## 2026-11-10 — P3.2 Packet mode
+- Done: `PacketEngine` (Rack `mode=packet`): host NIC / downlink / uplink ports with serialization,
+  strict priority, byte limits; per-slice source routing from per-rack route files (our BFS or the
+  authors' label-switched paths: identical across a slice's ε/δ/r subslices, avoiding switch
+  (k+1) mod u); htsim flow files in, opera-sim-format FCTs out; `configs/opera/packet.py`,
+  `rotortools.packet.run_packet`.
+- Evidence: single-packet latency = (hops + 2) x serialization + hops x 500 ns exactly (40 random
+  packets, 1–4 hops); BFS routes are valid shortest paths avoiding the reconfiguring switch; Poisson
+  Websearch over two cycles: 0 switch drops (no packet into a non-ACTIVE rotor), 0 misroutes, all
+  flows complete; the authors' imported routes run in SST with analytic latency.

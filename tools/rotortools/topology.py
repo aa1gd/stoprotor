@@ -52,41 +52,63 @@ def circle_factorization(n: int) -> list[Matching]:
     return out
 
 
-def rotornet_crossover16() -> list[list[Matching]]:
-    """The authors' exact 16-rack, 4-switch, 4-slot matchings (RotorNet Fig 8a model).
+# The authors' "crossover" combination lists (C{1..} in their Main_RotorLB_*.m drivers).
+# Each slot a's adjacency is mc{a} + sum_b (prod_{c in C{b}} mc{c}) * mc{a}; every term is a
+# symmetric perfect matching, assigned here to one switch.
+_CROSSOVER = {
+    # Figure8a_throughput16racks/RotorNet_model/Main_RotorLB_16.m: N=16, Nmatch=4, NS=4
+    16: (4, [[1, 2, 3], [1, 2, 3, 4], [4]]),
+    # Figure9/11/12/8bc Main_RotorLB_256*.m: N=256, Nmatch=8, NS=32 (identical lists)
+    256: (8, [[1, 2, 3], [1, 4, 5], [1, 6, 7], [2, 4, 6], [2, 5, 7], [3, 4, 7], [3, 5, 6],
+              [1, 2, 3, 4], [1, 2, 5, 6], [1, 2, 7, 8], [1, 3, 5, 7], [1, 3, 6, 8], [1, 4, 5, 8],
+              [1, 4, 6, 7], [2, 3, 5, 8], [2, 3, 6, 7], [2, 4, 5, 7], [2, 4, 6, 8], [3, 4, 5, 6],
+              [3, 4, 7, 8], [5, 6, 7, 8], [1, 2, 4, 7, 8], [1, 2, 5, 6, 8], [1, 3, 4, 6, 8],
+              [1, 3, 5, 7, 8], [2, 3, 4, 5, 8], [2, 3, 6, 7, 8], [4, 5, 6, 7, 8],
+              [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8], [8]]),
+}
 
-    Mirrors TritonNetworking/rotornet Figure8a_throughput16racks/RotorNet_model/
-    Main_RotorLB_16.m (commit 1ac89e5; BSD-3, Copyright 2017 Regents of the University of
-    California), which builds each timeslot's adjacency as a sum of four permutation terms.
-    Each term is a symmetric perfect matching, so term b is assigned to switch b. In slot 4,
-    term 3 is the identity (removed by the authors' "zero the diagonal"), so switch 3 is idle
-    then: 15 matchings over 16 (switch, slot) positions, fill factor 15/16.
+
+def rotornet_crossover(n: int) -> list[list[Matching]]:
+    """The authors' exact RotorNet matchings for n = 16 (Fig 8a) or n = 256 (Figs 8b/c, 9, 11, 12).
+
+    Mirrors TritonNetworking/rotornet Main_RotorLB_16.m / Main_RotorLB_256*.m (commit 1ac89e5;
+    BSD-3, Copyright 2017 Regents of the University of California). Term 0 (mc{a}) goes to
+    switch 0 and term b (combination C{b}) to switch b. Terms equal to the identity are
+    removed by the authors ("ensure main diagonal is zero"), so that switch is idle in that slot.
 
     Returns per_switch[s][slot] = matching.
     """
-    n = 16
+    if n not in _CROSSOVER:
+        raise ValueError(f"the authors' crossover layout exists for n in {sorted(_CROSSOVER)}")
+    nmatch, combos = _CROSSOVER[n]
+    k = int(math.log2(n))
 
-    def mc(a: int) -> np.ndarray:  # Main_RotorLB_16.m: "construct bidirectional matchings"
+    def mc(a: int) -> np.ndarray:  # "construct bidirectional matchings"
         mat = np.zeros((n, n), dtype=int)
         for b in range(1, n // 2**a + 1):
             for c in range(2**a):
                 mat[(2**a) * b - c - 1, (2**a) * b - ((2**a - 1) - c) - 1] = 1
         return mat
 
-    base = {a: mc(a) for a in range(1, 5)}
-    combos = [[1, 2, 3], [1, 2, 3, 4], [4]]  # the authors' C{1..3}
-    per_switch: list[list[Matching]] = [[] for _ in range(4)]
-    for a in range(1, 5):
-        terms = [base[a]]
+    # mc{a} as permutations (index arrays) so products stay cheap at n = 256
+    perm = {a: mc(a).argmax(axis=1) for a in range(1, k + 1)}
+    per_switch: list[list[Matching]] = [[] for _ in range(len(combos) + 1)]
+    ident = np.arange(n)
+    for a in range(1, nmatch + 1):
+        terms = [perm[a]]
         for cb in combos:
-            t = np.eye(n, dtype=int)
-            for c in cb:
-                t = t @ base[c]
-            terms.append(t @ base[a])
+            p = ident.copy()
+            for c in cb:          # temp = temp * mc{c}  (row i of A*B is row A[i] of B)
+                p = perm[c][p]
+            terms.append(perm[a][p])  # temp * mc{a}
         for s, t in enumerate(terms):
-            perm = t.argmax(axis=1)
-            per_switch[s].append([-1 if perm[r] == r else int(perm[r]) for r in range(n)])
+            per_switch[s].append([-1 if t[r] == r else int(t[r]) for r in range(n)])
     return per_switch
+
+
+def rotornet_crossover16() -> list[list[Matching]]:
+    """The authors' exact 16-rack, 4-switch, 4-slot matchings (RotorNet Fig 8a)."""
+    return rotornet_crossover(16)
 
 
 # --------------------------------------------------------------------------------------------
@@ -140,8 +162,13 @@ def rotornet_layout(n_racks: int, n_switches: int, seed: int | None = None) -> R
     return RotorNetLayout(n_racks, n_switches, per_switch)
 
 
+def crossover_layout(n: int) -> RotorNetLayout:
+    per_switch = rotornet_crossover(n)
+    return RotorNetLayout(n, len(per_switch), per_switch)
+
+
 def crossover16_layout() -> RotorNetLayout:
-    return RotorNetLayout(16, 4, rotornet_crossover16())
+    return crossover_layout(16)
 
 
 def fill_factor(n_racks: int, n_switches: int) -> float:

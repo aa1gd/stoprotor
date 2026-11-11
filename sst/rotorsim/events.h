@@ -79,6 +79,14 @@ public:
     uint64_t created_ps = 0;
     uint16_t hops       = 0;
     std::vector<double> vec; // RLB_OFFER / RLB_ACCEPT per-destination-rack vectors
+    // Packet mode (Opera; design §7): source route chosen by the first ToR from the per-slice
+    // route table (a list of rotor switches, i.e. uplinks), the slice it was chosen in, and the
+    // next position in it. flow_bytes/flow_start_ps let the receiver detect flow completion.
+    std::vector<int32_t> route;
+    int32_t  slice          = -1;
+    uint16_t route_pos      = 0;
+    uint64_t flow_bytes     = 0;
+    uint64_t flow_start_ps  = 0;
 
     SST::Event* clone() override { return new DataEvent(*this); }
 
@@ -98,8 +106,42 @@ public:
         SST_SER(created_ps);
         SST_SER(hops);
         SST_SER(vec);
+        SST_SER(route);
+        SST_SER(slice);
+        SST_SER(route_pos);
+        SST_SER(flow_bytes);
+        SST_SER(flow_start_ps);
     }
     ImplementSerializable(rotorsim::DataEvent);
+};
+
+// Rack-internal timer (self-link only; never crosses ranks, so the packet pointer is not serialized).
+class TimerEvent : public SST::Event
+{
+public:
+    enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3 };
+    TimerEvent() = default;
+    TimerEvent(Kind kind, int port, DataEvent* pkt, int64_t flow = -1) :
+        SST::Event(),
+        kind(kind),
+        port(port),
+        pkt(pkt),
+        flow(flow)
+    {}
+    uint8_t    kind = 0;
+    int32_t    port = -1;
+    DataEvent* pkt  = nullptr;
+    int64_t    flow = -1;
+
+    SST::Event* clone() override { return new TimerEvent(*this); }
+    void        serialize_order(SST::Core::Serialization::serializer& ser) override
+    {
+        Event::serialize_order(ser);
+        SST_SER(kind);
+        SST_SER(port);
+        SST_SER(flow);
+    }
+    ImplementSerializable(rotorsim::TimerEvent);
 };
 
 } // namespace rotorsim

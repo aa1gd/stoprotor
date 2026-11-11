@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <climits>
 #include <fstream>
+#include <sstream>
 #include <numeric>
 #include <string>
 
@@ -64,6 +65,10 @@ Rack::Rack(SST::ComponentId_t id, SST::Params& params) : SST::Component(id)
         bulk_ = loadAnonymousSubComponent<BulkPolicy>(
             "rotorsim.DirectOnly", "bulk", 0, SST::ComponentInfo::SHARE_NONE, params, ctx);
 
+    const std::string mode = params.find<std::string>("mode", "fluid");
+    if ( mode == "packet" ) setupPacketMode(params);
+    else if ( mode != "fluid" ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: unknown mode '%s'\n", id_, mode.c_str());
+
     stat_circuits_up_ = registerStatistic<uint64_t>("circuits_up");
     stat_probes_rx_   = registerStatistic<uint64_t>("probes_rx");
     stat_mismatch_    = registerStatistic<uint64_t>("schedule_mismatch");
@@ -76,9 +81,86 @@ Rack::nowPs() const
 }
 
 void
+Rack::setupPacketMode(SST::Params& params)
+{
+    packet_mode_ = true;
+    auto rateBps = [&](const char* key, const char* dflt) {
+        SST::UnitAlgebra r = params.find<SST::UnitAlgebra>(key, dflt);
+        if ( r.hasUnits("b/s") ) return r.getDoubleValue() / 8.0;
+        if ( r.hasUnits("B/s") ) return r.getDoubleValue();
+        getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s needs units b/s or B/s\n", id_, key);
+        return 0.0;
+    };
+    auto ps = [&](const char* key, const char* dflt) {
+        return static_cast<uint64_t>(params.find<SST::UnitAlgebra>(key, dflt).getDoubleValue() * 1e12 + 0.5);
+    };
+    PacketConfig cfg;
+    cfg.rack_id        = id_;
+    cfg.n_racks        = schedule_.numRacks();
+    cfg.n_uplinks      = schedule_.numSwitches();
+    cfg.hosts_per_rack = hosts_per_rack_ = params.find<int>("hosts_per_rack", 6);
+    cfg.host_Bps       = rateBps("host_rate", "10Gb/s");
+    cfg.uplink_Bps     = rate_Bps_;
+    cfg.mtu            = params.find<int>("mtu", 1500);
+    cfg.queue_bytes[0] = params.find<double>("queue_bytes_ctrl", 12000);
+    cfg.queue_bytes[1] = params.find<double>("queue_bytes_lowlat", 12000);
+    cfg.queue_bytes[2] = params.find<double>("queue_bytes_bulk", 1e18);
+    cfg.host_prop_ps   = ps("host_prop", "0ns");
+    cfg.slice_ps       = ps("slice", "0ns");
+    cfg.n_slices       = params.find<int>("n_slices", 1);
+    lowlat_cutoff_     = params.find<uint64_t>("lowlat_cutoff", 15'000'000);
+    flow_file_         = params.find<std::string>("flow_file", "");
+
+    timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
+        new SST::Event::Handler<Rack, &Rack::handleTimer>(this));
+    engine_ = std::make_unique<PacketEngine>(
+        cfg, getSimulationOutput(),
+        [this](int uplink, DataEvent* pkt, uint64_t delay_ps) {
+            if ( !uplinks_.at(uplink) ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: no uplink %d\n", id_, uplink);
+            uplinks_[uplink]->send(delay_ps, pkt);
+        },
+        [this](TimerEvent* ev, uint64_t delay_ps) { timer_->send(delay_ps, ev); },
+        [this]() { return nowPs(); });
+    const std::string routes = params.find<std::string>("routes_file", "");
+    if ( !routes.empty() ) {
+        try {
+            engine_->loadRoutes(routes);
+        }
+        catch ( const std::exception& e ) {
+            getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s\n", id_, e.what());
+        }
+    }
+}
+
+void
+Rack::handleTimer(SST::Event* ev)
+{
+    engine_->onTimer(static_cast<TimerEvent*>(ev));
+}
+
+void
 Rack::setup()
 {
     if ( traffic_ ) traffic_->start();
+    if ( packet_mode_ && !flow_file_.empty() ) {
+        std::ifstream in(flow_file_);
+        if ( !in ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: cannot open flow_file '%s'\n", id_, flow_file_.c_str());
+        const int hpr = hosts_per_rack_;
+        std::string line;
+        int64_t     id = 0;
+        while ( std::getline(in, line) ) {
+            std::istringstream ss(line);
+            long long src, dst, bytes, start_ns;
+            if ( !(ss >> src >> dst >> bytes >> start_ns) ) continue; // blank/trailing lines
+            const int64_t fid = id++;
+            if ( src / hpr != id_ ) continue;
+            Flow f { fid, static_cast<int>(src), static_cast<int>(dst), static_cast<uint64_t>(bytes),
+                     static_cast<uint64_t>(start_ns) * 1000,
+                     static_cast<uint8_t>(static_cast<uint64_t>(bytes) < lowlat_cutoff_ ? DataEvent::LOWLAT : DataEvent::BULK) };
+            if ( f.dst_host / hpr == id_ ) continue; // intra-rack flows never touch the network
+            engine_->addFlow(f);
+        }
+    }
 }
 
 double
@@ -247,6 +329,10 @@ Rack::sendProbes(const CircuitEvent* ce, int uplink)
 void
 Rack::onData(DataEvent* de, int uplink)
 {
+    if ( packet_mode_ && de->kind == DataEvent::DATA && !de->route.empty() ) {
+        engine_->onUplinkArrival(de, uplink); // packet-mode data: forward or deliver to a host
+        return;
+    }
     if ( de->dst_rack == id_ && de->kind == DataEvent::PROBE ) {
         n_probes_rx_++;
         stat_probes_rx_->addData(1);
@@ -304,6 +390,10 @@ Rack::finish()
     if ( traffic_ ) traffic_->finish();
     bulk_->finish();
     writeOutputs();
+    if ( engine_ ) {
+        engine_->writeOutputs(outdir_);
+        getSimulationOutput().output("ROTORSIM-PKT rack %d: %s\n", id_, engine_->summary().c_str());
+    }
     std::string from;
     for ( auto& [src, n] : probes_from_ )
         from += (from.empty() ? "" : ",") + std::to_string(src) + ":" + std::to_string(n);

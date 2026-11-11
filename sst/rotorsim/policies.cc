@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
@@ -107,20 +108,50 @@ RotorLB::newEvent(uint8_t kind, int dst) const
 }
 
 // Delay bookkeeping only (does not affect amounts): N[src][dst] is drained FIFO by first-hop slot.
+// `cursor_bytes` = bytes already sent on this circuit in this slot (serialization position).
+// Fine-grained delivery time per piece, as RotorLB_latency.m defines it for RotorNet Fig 9:
+//   (delivery slot - first-hop slot) - 1 + first-hop offset + end position in delivery slot.
 void
-RotorLB::consumeChunks(int src, int dst, double bytes)
+RotorLB::consumeChunks(int src, int dst, double bytes, double& cursor_bytes, double circuit_bytes)
 {
     auto it = chunks_.find({ src, dst });
-    if ( it == chunks_.end() ) return;
+    if ( it == chunks_.end() ) {
+        cursor_bytes += bytes;
+        return;
+    }
     auto& q = it->second;
     while ( bytes > 0 && !q.empty() ) {
-        double take = std::min(bytes, q.front().bytes);
+        const double take = std::min(bytes, q.front().bytes);
         delay_hist_[slot_ - q.front().slot] += take;
+        cursor_bytes += take;
+        if ( take > 1e-6 * circuit_bytes ) { // ignore rounding dust (< 1e-6 of a circuit-slot)
+            const double t = static_cast<double>(slot_ - q.front().slot) - 1.0 + q.front().offset +
+                             cursor_bytes / circuit_bytes;
+            auto& bin = delivery_hist_[static_cast<int64_t>(std::floor(t * kDeliveryBinsPerSlot))];
+            bin.first++;
+            bin.second += take;
+            delivery_max_slots_ = std::max(delivery_max_slots_, t);
+        }
         q.front().bytes -= take;
         bytes -= take;
         if ( q.front().bytes <= 0 ) q.pop_front();
     }
+    cursor_bytes += bytes; // untracked remainder (should be ~0)
     if ( q.empty() ) chunks_.erase(it);
+}
+
+void
+RotorLB::onSlotEnd()
+{
+    // RotorNet Fig 11 / RotorLBbuffers.m: per-rack two-hop buffer = sum(queues{c,2}(:)) after
+    // this slot's arrivals are merged, i.e. N + H at slot end.
+    const auto& N   = rack_->nonLocalQueue();
+    double      tot = 0;
+    for ( size_t s = 0; s < N.size(); s++ )
+        for ( size_t d = 0; d < N.size(); d++ )
+            tot += N[s][d] + hold_[s][d];
+    buffer_by_slot_.emplace_back(slot_, tot);
+    mergeHeld();
 }
 
 // RotorLB.m: queues{c,2}=queues{c,2}+queues{c,3} at the end of each slot: two-hop data received
@@ -165,11 +196,13 @@ RotorLB::onSlotStart(const std::vector<std::pair<int, int>>& circuits)
             col[s] = N[s][p];
         std::vector<double> served = rlb::fairshare1(col, R_[u]);
         double              total  = 0;
+        double              cursor = 0; // serialization position on this circuit (bytes)
+        const double        cap    = rack_->circuitBytes(u);
         for ( int s = 0; s < n; s++ ) {
             if ( served[s] == 0 ) continue;
             N[s][p] -= served[s];
             total += served[s];
-            consumeChunks(s, p, served[s]);
+            consumeChunks(s, p, served[s], cursor, cap);
         }
         R_[u] -= total;
         if ( total > 0 ) {
@@ -260,16 +293,26 @@ RotorLB::forwardIndirect()
     for ( auto [u, p] : circuits_ ) { // increasing peer order: clipping is sequential
         std::vector<double> alloctemp = accepts_.at(p);
         double              total     = 0;
+        // Measurement only: in-slot position of each subflow (RotorLB_latency.m queues{c,4}):
+        // capacity remaining on the circuit before it is sent, as a fraction of the circuit.
+        const double        cap       = rack_->circuitBytes(u);
+        double              remaining = R_[u];
+        std::vector<double> offsets(n, 0.0);
         for ( int j = 0; j < n; j++ ) {
             // RotorLB.m: alloctemp(alloctemp>queues{c,1})=queues{c,1}(alloctemp>queues{c,1});
             if ( alloctemp[j] > L[j] ) alloctemp[j] = L[j];
             L[j] -= alloctemp[j];
             total += alloctemp[j];
+            if ( alloctemp[j] > 0 ) {
+                offsets[j] = remaining / cap;
+                remaining -= alloctemp[j];
+            }
         }
         if ( total > 0 ) {
             DataEvent* ev = newEvent(DataEvent::RLB_INDIRECT, p);
             ev->via_rack  = p;
-            ev->vec       = alloctemp; // per final destination
+            ev->vec       = alloctemp; // [0, n): bytes per final destination
+            ev->vec.insert(ev->vec.end(), offsets.begin(), offsets.end()); // [n, 2n): offsets
             ev->bytes     = total;
             rack_->send(u, ev);
         }
@@ -289,14 +332,16 @@ RotorLB::onReceive(DataEvent* ev, int /*uplink*/)
         accepts_[from] = std::move(ev->vec);
         if ( accepts_.size() == circuits_.size() ) forwardIndirect();
         break;
-    case DataEvent::RLB_INDIRECT:
+    case DataEvent::RLB_INDIRECT: {
         // RotorLB.m: queues{con(d),3}(c,:) += alloctemp  (held until the next slot)
-        for ( size_t j = 0; j < ev->vec.size(); j++ )
+        const size_t n = ev->vec.size() / 2; // [bytes per final dst | first-hop offsets]
+        for ( size_t j = 0; j < n; j++ )
             if ( ev->vec[j] > 0 ) {
                 hold_[from][j] += ev->vec[j];
-                chunks_[{ from, static_cast<int>(j) }].push_back({ slotIndex(), ev->vec[j] });
+                chunks_[{ from, static_cast<int>(j) }].push_back({ slotIndex(), ev->vec[j], ev->vec[n + j] });
             }
         break;
+    }
     default:
         return false;
     }
@@ -310,11 +355,29 @@ RotorLB::finish()
     // Report two-hop data received in the final slot as stored (keeps byte accounting exact).
     mergeHeld();
     if ( rack_->outdir().empty() ) return;
-    std::ofstream f(rack_->outdir() + "/rotorlb" + std::to_string(rack_->rackId()) + "_delay.csv");
-    f.precision(17);
-    f << "delay_slots,bytes\n";
-    for ( auto& [d, b] : delay_hist_ )
-        f << d << "," << b << "\n";
+    const std::string base = rack_->outdir() + "/rotorlb" + std::to_string(rack_->rackId());
+    {
+        std::ofstream f(base + "_delay.csv");
+        f.precision(17);
+        f << "delay_slots,bytes\n";
+        for ( auto& [d, b] : delay_hist_ )
+            f << d << "," << b << "\n";
+    }
+    {
+        std::ofstream f(base + "_delivery.csv");
+        f.precision(17);
+        f << "bin_lo_slots,subflows,bytes\n";
+        for ( auto& [bin, cb] : delivery_hist_ )
+            f << static_cast<double>(bin) / kDeliveryBinsPerSlot << "," << cb.first << "," << cb.second << "\n";
+        f << "# max_delivery_slots," << delivery_max_slots_ << "\n";
+    }
+    {
+        std::ofstream f(base + "_buffer.csv");
+        f.precision(17);
+        f << "slot,bytes\n";
+        for ( auto& [slot, b] : buffer_by_slot_ )
+            f << slot << "," << b << "\n";
+    }
 }
 
 } // namespace rotorsim

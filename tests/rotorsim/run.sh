@@ -89,6 +89,25 @@ for label, out, n in (("8 racks / 4 switches (N_m=2, 1 idle slot)", sys.argv[1],
         sys.exit("ROTORSIM FAIL: generated schedule")
 PY
 
+echo "generated Opera schedule (PLAN 3.1): 24 racks, 6 staggered switches, one cycle:"
+python3 -m rotortools.opera --racks 24 --switches 6 --seed 2 -o "$gen/opera24.sched" >/dev/null
+python3 - "$(run "$gen/opera24.sched" 2400us 0)" <<'PY'
+import re, sys
+frm, drops, mism = {}, 0, 0
+for line in sys.argv[1].splitlines():
+    m = re.match(r"ROTORSIM rack (\d+): .* from=\{([^}]*)\} mismatches=(\d+)", line)
+    if m:
+        frm[int(m[1])] = set(int(kv.split(":")[0]) for kv in m[2].split(",") if kv)
+        mism += int(m[3])
+    m = re.match(r"ROTORSIM switch \d+: forwarded=\d+ dropped=(\d+)", line)
+    if m:
+        drops += int(m[1])
+ok = len(frm) == 24 and mism == 0 and drops == 0 and all(f == set(range(24)) - {r} for r, f in frm.items())
+print(f"  [{'ok' if ok else 'FAIL'}] every rack hears all 23 peers in one 2.4 ms cycle; drops={drops}, mismatches={mism}")
+if not ok:
+    sys.exit("ROTORSIM FAIL: opera schedule")
+PY
+
 echo "bad_asymmetric (invalid schedule must be rejected by both validators):"
 bad=configs/test/bad_asymmetric.sched
 # (a) Python side: rotortools.schedule.read_schedule, used by the SST config.
