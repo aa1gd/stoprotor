@@ -5,6 +5,7 @@
 #   .\scripts\dev.ps1 test                    run the test suite inside the container
 #   .\scripts\dev.ps1 run <cmd> [args...]     run any command in the container, e.g.
 #                                               .\scripts\dev.ps1 run sst --version
+#   .\scripts\dev.ps1 viz                     serve the visualizer at http://localhost:8080
 #
 # Engine: docker if installed, else podman. Override with $env:CONTAINER_ENGINE.
 # If script execution is blocked, run once per terminal:
@@ -59,11 +60,17 @@ switch ($Command) {
         if ($Rest.Count -lt 1) { Write-Error "usage: .\scripts\dev.ps1 run <cmd> [args...]"; exit 2 }
         Invoke-Engine ($RunArgs + @($Image) + $Rest)
     }
+    "viz" {
+        $Port = if ($env:STOPROTOR_VIZ_PORT) { $env:STOPROTOR_VIZ_PORT } else { "8080" }
+        Write-Host "Visualizer: http://localhost:$Port   (Ctrl-C to stop)"
+        Invoke-Engine ($RunArgs + @("-p", "127.0.0.1:${Port}:8080", $Image, "python3", "-m", "http.server", "8080",
+                                    "--bind", "0.0.0.0", "--directory", "/work/viz"))
+    }
     { $_ -in "help", "-h", "--help" } {
-        Get-Content $PSCommandPath | Select-Object -Skip 1 -First 10 | ForEach-Object { $_ -replace '^# ?', '' }
+        Get-Content $PSCommandPath | Select-Object -Skip 1 -First 11 | ForEach-Object { $_ -replace '^# ?', '' }
     }
     default {
-        Write-Error "unknown command: $Command (try: build | shell | test | run)"
+        Write-Error "unknown command: $Command (try: build | shell | test | run | viz)"
         exit 2
     }
 }

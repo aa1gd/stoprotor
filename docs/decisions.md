@@ -50,3 +50,10 @@ packet mode.
 2. **Hosts are modeled inside `Rack`**, as the proposal says; simpler is preferred.
 3. **The RotorNet visualizer steps one timeslot at a time.** Fluid mode's
    one-event-per-slot granularity is sufficient.
+
+## D10 (2026-11-10) — Visualizer: plain ES modules + SVG, pure data layer tested with Node
+`viz/model.js` holds all trace-to-view logic as pure functions (deterministic stepping by
+construction) and is unit-tested with `node --test` in the container (`nodejs` added to the image);
+`viz/app.js` only renders. `viz/package.json` (`"type": "module"`) lets Node load the same files the
+browser does. Colors follow the dataviz reference palette by *traffic category* across the whole UI:
+direct = blue, stored/second-hop = orange, new indirect = aqua (queues use the same mapping: L, N, H).
