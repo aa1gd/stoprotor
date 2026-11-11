@@ -13,8 +13,13 @@ from rotortools import workloads as wl
 pytestmark = pytest.mark.skipif(shutil.which("sst") is None, reason="needs SST (container)")
 OPERA_FILE = Path("/opt/opera-sim/topologies/dynexp_N=108_k=12_1path.txt")
 SLICE, RECONF, HPR = 100_000, 10_000, 6
-SER_MS = 1500 * 8 / 10e9 * 1e3      # one 1500 B packet at 10 Gb/s
+HDR = 64                            # NDP header on every data packet (opera-sim ACKSIZE)
+SER_MS = (1500 + HDR) * 8 / 10e9 * 1e3   # one full NDP packet (1500 B payload) at 10 Gb/s
 PROP_MS = 500e-6                    # 500 ns per ToR-to-ToR hop (Opera Sec 5)
+
+
+def wire_ms(payload):
+    return (payload + HDR) * 8 / 10e9 * 1e3
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +46,7 @@ def test_routes_are_valid_shortest_paths_avoiding_the_reconfiguring_switch(opera
 
 def test_single_packet_latency_is_analytic(opera24):
     """PLAN 3.2 acceptance: latency = hops x (serialization + propagation), plus the two
-    host <-> ToR serializations: (hops + 2) * 1.2 us + hops * 0.5 us."""
+    host <-> ToR serializations: (hops + 2) * ser(1500 + 64 B) + hops * 0.5 us."""
     from rotortools.packet import run_packet
     _, sch, rd = opera24
     rng = np.random.default_rng(7)
@@ -70,10 +75,11 @@ def test_no_packet_ever_enters_a_reconfiguring_rotor(opera24):
     assert r.switch_drops == 0, "a packet hit a non-ACTIVE rotor"
     assert (r.racks.misrouted.astype(int) == 0).all() and (r.racks.no_route.astype(int) == 0).all()
     assert len(r.fct) == len(flows), "every flow completes"
-    # store-and-forward pipeline lower bound: all bytes through the host NIC, then the last
-    # packet crosses (hops + 1) more links, plus propagation
-    last = r.fct.bytes - (np.ceil(r.fct.bytes / 1500) - 1) * 1500
-    min_fct = (r.fct.bytes + (r.fct.hops + 1) * last) * 8 / 10e9 * 1e3 + r.fct.hops * PROP_MS
+    # store-and-forward pipeline lower bound: every NDP packet carries min(flow, 1500) B + 64 B;
+    # all of them cross the host NIC, then the last crosses (hops + 1) more links
+    payload = np.minimum(r.fct.bytes, 1500)
+    npkts = np.ceil(r.fct.bytes / payload)
+    min_fct = (npkts + r.fct.hops + 1) * wire_ms(payload) + r.fct.hops * PROP_MS
     assert (r.fct.fct_ms >= min_fct - 1e-9).all()
 
 
