@@ -177,9 +177,18 @@ Rack::setup()
             if ( !(ss >> src >> dst >> bytes >> start_ns) ) continue; // blank/trailing lines
             const int64_t fid = id++;
             if ( src / hpr != id_ ) continue;
+            // Optional 5th column: application tag "bulk" / "lowlat" overrides the size classifier
+            // (Opera Sec 4.2.2: applications may mark flows as bulk, e.g. the shuffle workload).
+            std::string tag;
+            ss >> tag;
+            bool bulk = static_cast<uint64_t>(bytes) >= lowlat_cutoff_;
+            if ( tag == "bulk" ) bulk = true;
+            else if ( tag == "lowlat" ) bulk = false;
+            else if ( !tag.empty() )
+                getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: bad flow tag '%s' (bulk|lowlat)\n", id_, tag.c_str());
             Flow f { fid, static_cast<int>(src), static_cast<int>(dst), static_cast<uint64_t>(bytes),
                      static_cast<uint64_t>(start_ns) * 1000,
-                     static_cast<uint8_t>(static_cast<uint64_t>(bytes) < lowlat_cutoff_ ? DataEvent::LOWLAT : DataEvent::BULK) };
+                     static_cast<uint8_t>(bulk ? DataEvent::BULK : DataEvent::LOWLAT) };
             if ( f.dst_host / hpr == id_ ) continue; // intra-rack flows never touch the network
             engine_->addFlow(f);
         }

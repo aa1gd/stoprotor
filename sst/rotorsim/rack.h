@@ -58,7 +58,7 @@ public:
         { "slice", "Packet mode: Opera slice length (epsilon + r)", "0ns" },
         { "n_slices", "Packet mode: slices per cycle", "1" },
         { "routes_file", "Packet mode: this rack's 'rotorsim-routes 1' file", "" },
-        { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns>'", "" },
+        { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns> [bulk|lowlat]'", "" },
         { "lowlat_cutoff", "Packet mode: flows smaller than this many bytes are low-latency (Opera: 15 MB)", "15000000" },
         { "ndp", "Packet mode: NDP transport for low-latency flows (Opera Sec 4.2.1)", "1" },
         { "ndp_cwnd", "Packet mode: NDP first window, in packets (Opera run scripts: 20)", "20" },
