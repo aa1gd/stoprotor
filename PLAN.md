@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1–1.5 done |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☑ (Figs 10, 12 are optional) |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -262,7 +262,7 @@ docs/papers/                 # the PDFs
   `STOPPED` rotor state.
 - **Accept when:** an 8-rack trace validates against the schema.
 
-### ☐ 1.6 RotorNet replication experiments
+### ☑ 1.6 RotorNet replication experiments
 - **Core:**
   - **Fig 8a:** throughput relative to an ideal packet switch versus traffic density for
     N_R = 16, N_m = 4. Plot one-hop, RotorLB, and the 3:1 fat tree. Compute the LP upper
