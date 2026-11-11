@@ -47,7 +47,8 @@ Then open http://localhost:8080.
 
 ![rotorsim visualizer: RotorLB on a permutation](docs/img/viz-overview.png)
 
-Full guide: [`docs/visualizer.md`](docs/visualizer.md). Pick a teaching scenario from the dropdown, or "Open trace…" for any
+**New to RotorNet and Opera? Start with [`docs/learn-rotornet-opera.md`](docs/learn-rotornet-opera.md)**,
+a guided tour of the scenarios that explains how both networks work. Reference for every panel: [`docs/visualizer.md`](docs/visualizer.md). Pick a teaching scenario from the dropdown, or "Open trace…" for any
 `rotorsim-trace` file (`python3 -m rotortools.trace ... -o my.trace.json`, see
 [`docs/trace-format.md`](docs/trace-format.md)). Keys: ←/→ step, space play, Home/End.
 
