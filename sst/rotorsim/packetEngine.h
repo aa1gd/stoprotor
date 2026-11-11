@@ -68,7 +68,8 @@ struct PacketConfig
     int      rlb_hdr        = 64;     // opera-sim RlbModule::_hdr
     uint64_t rlb_slot_ps    = 0;      // usable circuit time for commits: (u-1)*slice + epsilon
     uint64_t uplink_latency_ps = 250'000; // ToR -> rotor switch propagation (SST link latency)
-    int      rlb_max_pkts   = 0;      // opera-sim RlbModule::_max_pkts: packet slots per host per circuit
+    int      rlb_max_pkts   = 0;
+    uint64_t util_period_ps = 0;      // > 0: record bytes sent on downlinks per period (opera-sim UtilMonitor)      // opera-sim RlbModule::_max_pkts: packet slots per host per circuit
 };
 
 struct Flow
@@ -217,7 +218,8 @@ private:
     std::unordered_map<int64_t, CommitSet> commits_;
     int64_t next_commit_ = 0;
     uint64_t rlb_sent_ = 0, rlb_nacks_ = 0, rlb_dummies_ = 0, rlb_stored_ = 0;
-    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0; // packets queued at flow start / delivered to the final host
+    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0;
+    std::vector<uint64_t> util_bytes_; // [period index] bytes put on this rack's host downlinks // packets queued at flow start / delivered to the final host
 
     struct RxFlow { uint64_t got = 0; };
     std::unordered_map<int64_t, RxFlow> rx_raw_;   // non-NDP (bulk, until RotorLB packet mode)

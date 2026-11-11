@@ -115,6 +115,7 @@ Rack::setupPacketMode(SST::Params& params)
     cfg.rto_ps         = ps("rto", "1ms");
     cfg.seed           = params.find<uint32_t>("seed", 1);
     cfg.rlb_slot_ps    = ps("rlb_slot", "0ns");
+    cfg.util_period_ps = ps("util_period", "0ns");
     cfg.uplink_latency_ps = ps("uplink_latency", "250ns");
     cfg.rlb_max_pkts   = params.find<int>("rlb_max_pkts", 0);
     flow_file_         = params.find<std::string>("flow_file", "");

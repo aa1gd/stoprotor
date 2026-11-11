@@ -257,6 +257,11 @@ PacketEngine::startTx(int port)
         sched_(new TimerEvent(TimerEvent::AT_TOR, port, pkt), tx + cfg_.host_prop_ps);
         break;
     case DOWNLINK:
+        if ( cfg_.util_period_ps ) { // opera-sim UtilMonitor counts bytes on ToR->host pipes
+            const size_t b = static_cast<size_t>(now_() / cfg_.util_period_ps);
+            if ( util_bytes_.size() <= b ) util_bytes_.resize(b + 1, 0);
+            util_bytes_[b] += static_cast<uint64_t>(pkt->bytes);
+        }
         sched_(new TimerEvent(TimerEvent::AT_HOST, port, pkt), tx + cfg_.host_prop_ps);
         break;
     case UPLINK:
@@ -862,6 +867,11 @@ PacketEngine::writeOutputs(const std::string& outdir) const
     std::ofstream f(outdir + "/rack" + std::to_string(cfg_.rack_id) + "_fct.txt");
     for ( const auto& l : fct_lines_ )
         f << l << "\n";
+    if ( cfg_.util_period_ps ) { // "<period index> <bytes>" for periods with traffic
+        std::ofstream u(outdir + "/rack" + std::to_string(cfg_.rack_id) + "_util.txt");
+        for ( size_t i = 0; i < util_bytes_.size(); i++ )
+            if ( util_bytes_[i] ) u << i << " " << util_bytes_[i] << "\n";
+    }
 }
 
 } // namespace rotorsim
