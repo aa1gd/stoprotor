@@ -41,6 +41,9 @@ public:
 
     // Traffic sources add demand through this (counts injected bytes).
     virtual void enqueueLocal(int dst, double bytes) = 0;
+    // Initial-state hook: two-hop data from `src` already stored here for `dst` (N[src][dst]).
+    // Used to replay scenarios such as the RotorNet Fig 5 worked example (counts as injected).
+    virtual void enqueueStored(int src, int dst, double bytes) = 0;
 
     // Send an event out of uplink `uplink` (counts transmitted data bytes).
     virtual void send(int uplink, DataEvent* ev) = 0;

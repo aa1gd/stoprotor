@@ -389,6 +389,41 @@ Format:
 - **Follow-ups:** P2.2 (teaching scenarios with "what to watch for" notes) and P2.3 (docs
   with screenshots).
 
+## 2026-11-10 — P2.2 Teaching scenarios (awaiting sign-off) and P2.3 Usage docs
+- **Author/session:** Godwin (Claude Code), in the visualizer worktree while the P1.6 sweep ran.
+- **PR:** see branch `phase2/2.2-scenarios`
+- **Done:**
+  - **Six scenarios** in `viz/scenarios/rotornet/`, built by `rotortools/scenarios.py`:
+    1. uniform traffic (one-hop is optimal);
+    2. a permutation with one-hop only;
+    3. the same permutation with RotorLB;
+    4. the RotorNet paper's Fig 5 worked example;
+    5. an elephant flow plus background traffic (delivery bound);
+    6. a mixed sandbox.
+
+    Each has a summary, a "what to watch for" list, and tour stops (deep links).
+  - **Visualizer:**
+    - a guide panel with tour buttons;
+    - "nice" axis ticks, because 0.25 used to print as "0.3";
+    - the trace URL is kept in the address bar.
+  - **Simulator:** `DemandMatrixTraffic.stored_file` and `RackContext::enqueueStored`
+    preload two-hop state, and `run_fluid(stored=...)` passes it through. This is needed to
+    replay Fig 5, where R1 starts with stored traffic.
+  - **Docs:** `docs/visualizer.md` (usage on Fedora and Windows, how to read the screen,
+    controls, deep links, making traces) with 3 screenshots.
+- **Evidence:**
+  - Every number in a guide is computed from its simulation, and every qualitative claim is
+    asserted at generation. Examples:
+    - Fig 5: R1 accepts exactly 0.25 for R3 and 0.75 for R4, and phase 1 sends 0.25 stored
+      plus 0.75 local;
+    - scenarios 2 and 3: one-hop drains in 8 slots, RotorLB in 3;
+    - scenario 5: elephant two-hop delay is at most 2 slots, within N_m + 1 = 3.
+  - `tests/python/test_scenarios.py`: the traces validate, the tour stops are in range, and
+    regenerating gives files identical to the committed ones.
+  - `node --test tests/viz/`: 21 tests over all six traces.
+- **Needs:** Godwin or Isabel to step through each scenario and sign off (PLAN 2.2).
+- **Signed off:** Godwin, 2026-11-11 ("the visualizer looks good").
+
 ## 2026-11-10 — P1.6 RotorNet replication experiments
 - **Author/session:** Godwin (Claude Code)
 - **PR:** see branch `phase1/1.6-rotornet-figures`
@@ -463,5 +498,6 @@ Format:
   recovers them: 52 RTO events across 552 flows (deviation #12).
 - Fix found on the way: the RTO clock now starts at NIC departure. Before, 2 hosts per rack
   produced 31,239 spurious RTO events and a 7.6 ms max FCT; now 308 RTO events and 4.8 ms.
-- **Needs a human decision:** accept deviation #12, i.e. that the zero-RTO criterion holds with
-  48 KB header queues, and with the 12 KB queues the RTO recovers lost control packets.
+- **Decision (Godwin, 2026-11-11):** deviation #12 accepted, option (a). Experiments keep the
+  paper's 12 KB header queues, and the RTO recovers control packets lost in a synchronized
+  all-to-all. The zero-RTO all-to-all check uses 48 KB header queues.
