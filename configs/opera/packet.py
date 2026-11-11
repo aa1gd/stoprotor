@@ -33,6 +33,7 @@ p.add_argument("--rlb", type=int, default=0, help="1 = bulk flows use RotorLB vi
 p.add_argument("--rlb-epsilon-ns", type=float, default=None,
                help="Opera: epsilon of the circuit's last slice (default slice - r, i.e. the usable circuit time)")
 p.add_argument("--rlb-F", type=float, default=1.0, help="opera-sim RlbModule::_F")
+p.add_argument("--trace", type=int, default=0, help="1 = per-packet trace JSONL (visualizer; small runs only)")
 p.add_argument("--util-period-ns", type=int, default=0, help="> 0: per-rack downlink bytes per period")
 a = p.parse_args(sys.argv[1:])
 
@@ -49,7 +50,7 @@ sst.setProgramOption("stop-at", a.stop)
 switches = []
 for s in range(len(sched.switches)):
     sw = sst.Component(f"switch{s}", "rotorsim.RotorSwitch")
-    sw.addParams({"id": s, "schedule_file": a.schedule,
+    sw.addParams({"id": s, "schedule_file": a.schedule, "trace": a.trace, "outdir": a.outdir,
                   "verbose": int(os.environ.get("ROTORSIM_SW_VERBOSE", "0"))})  # debug: log drops
     switches.append(sw)
 master = None
@@ -66,7 +67,7 @@ for r in range(sched.n_racks):
         "routes_file": f"{a.routes_dir}/rack{r}.routes" if a.routes_dir else "", "flow_file": a.flows,
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
         "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
-        "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns"})
+        "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns", "trace": a.trace})
     if master is not None:
         sst.Link(f"r{r}_rlb").connect((rack, "rlb", "1ns"), (master, f"rack{r}", "1ns"))
     for s, sw in enumerate(switches):

@@ -5,11 +5,18 @@
 export const FORMAT = "rotorsim-trace";
 export const SUPPORTED_VERSIONS = [1];
 export const KINDS = ["direct", "second_hop", "indirect"];
+/** Opera packet traces add low-latency data, trimmed NDP headers, and control packets. */
+export const PKT_KINDS = ["lowlat", "header", "ctrl", "direct", "second_hop", "indirect"];
 export const KIND_LABEL = {
   direct: "Direct (one hop)",
   second_hop: "Second hop (stored two-hop delivered)",
   indirect: "New indirect (first hop of two-hop)",
+  lowlat: "Low-latency data (NDP, expander path)",
+  header: "Trimmed header (NDP: payload cut at a full queue)",
+  ctrl: "Control (ACK / NACK / PULL)",
 };
+/** RotorLB packet size on the wire (opera-sim RlbModule: 1436 B payload + 64 B header). */
+export const RLB_PKT_BYTES = 1500;
 
 /** Throw a readable Error if `t` is not a trace this viewer can show. */
 export function checkTrace(t) {
@@ -67,20 +74,230 @@ export function stepView(trace, k) {
     deliveredTotal,
     throughput: st.throughput_active ?? 0,
     queues: { start: byRack(st.queues.start), end: byRack(st.queues.end) },
+    events: st.events || [],
+    pktQueues: st.pkt_queues || null,
   };
 }
 
+// ---- Opera packet traces (PLAN 4.1 stage B) -------------------------------------------------
+/** True for packet-mode traces (per-packet hops aggregated per slice). */
+export const isPacket = (trace) => trace.meta.mode === "packet";
+/** Transfer kinds this trace can contain, in drawing / legend order. */
+export const kindsFor = (trace) => (isPacket(trace) ? PKT_KINDS : KINDS);
+
+/** Per-class queues of one rack at the slice start or end: rows per destination rack with the
+ *  NDP bytes not yet sent (`ll`) and RotorLB bytes waiting, local (`rl`) and stored two-hop
+ *  (`rn`); plus the ToR port classes (`ports`: [{name, high, low, bulk}] in bytes). */
+export function pktRack(view, rack, which) {
+  const snap = view.pktQueues && view.pktQueues[which].find((q) => q.rack === rack);
+  if (!snap) return null;
+  const rows = snap.ll.map((_, dst) => ({ dst, ll: snap.ll[dst], rl: snap.rl[dst] * RLB_PKT_BYTES,
+                                          rn: snap.rn[dst] * RLB_PKT_BYTES }));
+  const ports = snap.up.map((c, s) => ({ name: `uplink S${s}`, high: c[0], low: c[1], bulk: c[2] }));
+  ports.push({ name: "host NICs", high: snap.nic[0], low: snap.nic[1], bulk: snap.nic[2] });
+  ports.push({ name: "downlinks", high: snap.down[0], low: snap.down[1], bulk: snap.down[2] });
+  return { rows, ports };
+}
+
+/** Totals over all racks of a packet snapshot list: { lowlat, bulk } bytes waiting at hosts plus
+ *  queued in ToR ports (LOW + HIGH count as low-latency; BULK as bulk). */
+export function pktTotals(snaps) {
+  let lowlat = 0, bulk = 0;
+  for (const q of snaps) {
+    lowlat += sum(q.ll) + q.nic[0] + q.nic[1] + q.down[0] + q.down[1] + sum(q.up.map((c) => c[0] + c[1]));
+    bulk += (sum(q.rl) + sum(q.rn)) * RLB_PKT_BYTES + q.nic[2] + q.down[2] + sum(q.up.map((c) => c[2]));
+  }
+  return { lowlat, bulk };
+}
+
+/** Flows for the FCT chart: every flow with fct_ns (null if not finished by `tNs`). */
+export function fctPoints(trace, tNs) {
+  return (trace.flows || []).map((f) => ({
+    ...f, fct_ns: f.end_ns !== null && f.end_ns <= tNs ? f.end_ns - f.start_ns : null,
+    started: f.start_ns <= tNs,
+  }));
+}
+
+// ---- Opera (PLAN 4.1): slices, the expander, and the path tool ---------------------------
+/** True for traces stepped by Opera topology slice rather than RotorNet slot. */
+export const isSliceTrace = (trace) => trace.meta.step === "slice";
+/** True when the trace has the schedule only (no traffic, queues, or transfers). */
+export const isScheduleOnly = (trace) => trace.meta.mode === "schedule";
+/** True for Opera traces (expander low-latency routing); otherwise RotorNet. */
+export const isOpera = (trace) => trace.meta.network === "opera";
+/** True when the viewer shows the connections panels (connectivity, path tool, routes table):
+ *  every Opera trace, and RotorNet schedule-only traces. */
+export const showsConnections = (trace) => isOpera(trace) || isScheduleOnly(trace);
+
+/** The switch whose circuits go down at the end of this step (Opera: one per slice), or -1. */
+export function reconfiguringSwitch(view) {
+  const sw = view.switches.find((w) => w.state === "RECONFIGURING");
+  return sw ? sw.id : -1;
+}
+
+/** Neighbours in this step's low-latency routing graph: the circuits of every switch that is
+ *  not reconfiguring (Opera Sec 4.1), listed per rack in increasing switch id. With `all`, the
+ *  reconfiguring switch's circuits count too (they are up until it goes down). */
+export function sliceNeighbours(view, n, all = false) {
+  const nbrs = Array.from({ length: n }, () => []);
+  const sws = [...view.switches].sort((a, b) => a.id - b.id);
+  for (const sw of sws) {
+    if (sw.state === "RECONFIGURING" && !all) continue;
+    for (const [a, b] of sw.pairs) { nbrs[a].push([sw.id, b]); nbrs[b].push([sw.id, a]); }
+  }
+  for (const list of nbrs) list.sort((x, y) => x[0] - y[0]);
+  return nbrs;
+}
+
+/** Breadth-first search from `src` with the same tie-breaking as rotortools.opera.routes_bfs
+ *  (frontier in discovery order, neighbours by increasing switch id). Returns prev[y] = [x, switch]. */
+function bfs(nbrs, src) {
+  const prev = new Array(nbrs.length).fill(undefined);
+  prev[src] = null;
+  let frontier = [src];
+  while (frontier.length) {
+    const next = [];
+    for (const x of frontier)
+      for (const [s, y] of nbrs[x])
+        if (prev[y] === undefined) { prev[y] = [x, s]; next.push(y); }
+    frontier = next;
+  }
+  return prev;
+}
+
+/** Shortest low-latency path src -> dst in this step: { racks: [src, ..., dst], hops: [switch per
+ *  hop] }, or null if dst is unreachable. */
+export function slicePath(view, n, src, dst) {
+  const prev = bfs(sliceNeighbours(view, n), src);
+  if (prev[dst] === undefined) return null;
+  const racks = [dst], hops = [];
+  for (let y = dst; prev[y] !== null; y = prev[y][0]) { hops.push(prev[y][1]); racks.push(prev[y][0]); }
+  return { racks: racks.reverse(), hops: hops.reverse() };
+}
+
+/** Hop counts from every source in this step: { mean, max, hist: {hops: pairs} } over ordered pairs. */
+export function pathLengths(view, n) {
+  const nbrs = sliceNeighbours(view, n);
+  const hist = {};
+  let total = 0, count = 0, max = 0;
+  for (let s = 0; s < n; s++) {
+    const dist = new Array(n).fill(-1);
+    dist[s] = 0;
+    let frontier = [s];
+    while (frontier.length) {
+      const next = [];
+      for (const x of frontier) for (const [, y] of nbrs[x]) if (dist[y] < 0) { dist[y] = dist[x] + 1; next.push(y); }
+      frontier = next;
+    }
+    for (let d = 0; d < n; d++) {
+      if (d === s) continue;
+      const h = dist[d];
+      hist[h] = (hist[h] || 0) + 1;
+      if (h > 0) { total += h; count++; max = Math.max(max, h); }
+    }
+  }
+  return { mean: count ? total / count : 0, max, hist };
+}
+
+/** Islands (connected components) of a graph given as neighbour lists: { island: rack -> island
+ *  id, islands: [[racks]] ordered by smallest rack, unreachable: unordered pairs with no path }. */
+function islandsOf(nbrs) {
+  const n = nbrs.length, island = new Array(n).fill(-1), islands = [];
+  for (let r = 0; r < n; r++) {
+    if (island[r] >= 0) continue;
+    const id = islands.length, members = [r];
+    island[r] = id;
+    for (let i = 0; i < members.length; i++)
+      for (const [, y] of nbrs[members[i]]) if (island[y] < 0) { island[y] = id; members.push(y); }
+    islands.push(members.sort((a, b) => a - b));
+  }
+  const unreachable = n * (n - 1) / 2 - islands.reduce((a, m) => a + m.length * (m.length - 1) / 2, 0);
+  return { island, islands, unreachable };
+}
+
+/** Which rack pairs can reach each other in this step: islands of the low-latency graph
+ *  (`lowlat`, without the reconfiguring switch) and of every circuit that is up (`all`). */
+export function connectivity(view, n) {
+  return { lowlat: islandsOf(sliceNeighbours(view, n)), all: islandsOf(sliceNeighbours(view, n, true)) };
+}
+
+/** Unordered rack pairs that no switch connects directly in any step of the first cycle
+ *  (`meta.n_m` steps): they never get a direct circuit, so bulk traffic between them must relay. */
+export function neverDirect(trace) {
+  const n = trace.meta.n_racks, period = Math.min(trace.meta.n_m || trace.steps.length, trace.steps.length);
+  const seen = new Set();
+  for (const st of trace.steps.slice(0, period))
+    for (const sw of st.switches) for (const [a, b] of sw.pairs) if (a !== b) seen.add(a < b ? a * n + b : b * n + a);
+  return n * (n - 1) / 2 - seen.size;
+}
+
+/** The next step (this one included) in which some switch directly connects a and b. Bulk can
+ *  use a reconfiguring switch's circuit until it goes down, so every state counts. Beyond the
+ *  last step the schedule repeats with period meta.n_m. Returns { step, switch, ahead } or null. */
+export function nextDirect(trace, k, a, b) {
+  const period = trace.meta.n_m || trace.steps.length;
+  for (let j = k; j < k + period; j++) {
+    const st = trace.steps[j < trace.steps.length ? j : j % period];
+    if (!st) continue;
+    for (const sw of st.switches)
+      if (sw.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))
+        return { step: j, switch: sw.id, ahead: j - k };
+  }
+  return null;
+}
+
+/** RotorNet two-hop delivery (RotorLB / Valiant load balancing, RotorNet Sec 5): send to a rack
+ *  `via` on a circuit up in step k, which forwards on its own direct circuit to b in a *later*
+ *  step (RotorLB never forwards in the step data arrived). Returns the earliest such delivery,
+ *  { via, first: switch now, step, switch, ahead }, ties broken by the smallest `via`; or null. */
+export function twoHop(trace, k, a, b) {
+  const st = trace.steps[k];
+  const firsts = new Map();                     // via -> first-hop switch (lowest id)
+  for (const sw of [...st.switches].sort((x, y) => x.id - y.id))
+    for (const [x, y] of sw.pairs) {
+      const via = x === a ? y : y === a ? x : -1;
+      if (via >= 0 && via !== b && !firsts.has(via)) firsts.set(via, sw.id);
+    }
+  let best = null;
+  for (const via of [...firsts.keys()].sort((x, y) => x - y)) {
+    const nd = nextDirect(trace, k + 1, via, b);
+    if (nd && (!best || nd.ahead + 1 < best.ahead))
+      best = { via, first: firsts.get(via), step: nd.step, switch: nd.switch, ahead: nd.ahead + 1 };
+  }
+  return best;
+}
+
+/** Number of circuits up in a step (all switches). */
+export const circuitCount = (st) => st.switches.reduce((a, sw) => a + sw.pairs.length, 0);
+
 /** Per-step series for the timeline charts. */
 export function series(trace) {
+  const slices = showsConnections(trace);
   return trace.steps.map((st, i) => {
     const end = st.queues.end;
-    return {
+    const out = {
       index: i,
       throughput: st.throughput_active ?? 0,
       delivered: sum(st.delivered),
       local: sum(end.map((q) => sum(q.L))),
       twoHop: sum(end.map((q) => sum(q.N.map(sum)) + (q.H ? sum(q.H.map(sum)) : 0))),
     };
+    if (st.pkt_queues) {
+      const t = pktTotals(st.pkt_queues.end);
+      out.queuedLowlat = t.lowlat;
+      out.queuedBulk = t.bulk;
+    }
+    if (slices) {
+      const pl = pathLengths({ switches: st.switches }, trace.meta.n_racks);
+      out.pathMean = pl.mean;
+      out.pathMax = pl.max;
+      const c = connectivity({ switches: st.switches }, trace.meta.n_racks);
+      out.unreachable = c.lowlat.unreachable;
+      out.unreachableAll = c.all.unreachable;
+      out.islands = c.lowlat.islands.length;
+      out.circuits = circuitCount(st);
+    }
+    return out;
   });
 }
 

@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 /* rotorsim visualizer. Palette: dataviz reference categorical slots 1-3 (light), validated. */
 :root {
   --surface: #fcfcfb;
@@ -51,7 +52,8 @@ main {
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
 .legend .key { display: inline-flex; align-items: center; gap: 6px; }
 .legend .swatch { width: 18px; height: 10px; border-radius: 2px; display: inline-block; }
-.legend .line { width: 22px; height: 0; border-top-width: 3px; display: inline-block; }
+.legend .line { width: 22px; border-top-style: solid; height: 0; border-top-width: 3px; display: inline-block; }
+.legend .ring { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; background: var(--panel); display: inline-block; }
 .legend.toggles .key { cursor: pointer; user-select: none; border-radius: 4px; padding: 1px 4px; }
 .legend.toggles .key.off { opacity: .35; text-decoration: line-through; }
 .focus { font-size: 12px; display: block; margin: 2px 0 4px; }
@@ -113,3 +115,22 @@ svg text { font-family: inherit; fill: var(--ink); }
   main { grid-template-columns: 1fr; grid-template-areas: "net" "side" "time" "table"; }
   .charts { grid-template-columns: 1fr; }
 }
+
+/* Opera (PLAN 4.1) */
+.circuit.reconf { stroke: #c98500; stroke-dasharray: 5 4; }
+.circuit.faint { stroke-width: 1; opacity: 0.55; }
+.path-seg { fill: none; stroke: #6250d6; stroke-linecap: round; }
+.path-label { font-size: 11px; font-weight: 600; fill: #3f32a0; text-anchor: middle; dominant-baseline: central; }
+.rack-node.dst circle { stroke: #6250d6; stroke-width: 3; }
+.rack-node.on-path circle { fill: #ecebfb; }
+.path-pick { display: flex; gap: 14px; flex-wrap: wrap; }
+#path-info p { margin: 6px 0; }
+.hops { font-family: ui-monospace, monospace; }
+tr.current td { background: #f1f0fb; }
+.rack-node.cut circle { stroke: #d03b3b; stroke-width: 2.5; stroke-dasharray: 4 3; fill: #f0efec; }
+.conn-line { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; font-size: 13.5px; }
+.status-icon { font-weight: 700; }
+.rack-node.dst.cut circle { stroke: #6250d6; }
+.event-label { font-size: 10.5px; font-weight: 600; fill: #d03b3b; text-anchor: middle; dominant-baseline: central; }
+.badge-label { font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.badge { cursor: default; }

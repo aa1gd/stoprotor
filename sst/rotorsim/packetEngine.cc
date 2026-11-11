@@ -1,4 +1,5 @@
 #include "packetEngine.h"
+#include "jsonl.h"
 
 #include <algorithm>
 #include <cinttypes>
@@ -124,6 +125,7 @@ PacketEngine::start()
 {
     if ( cfg_.ndp ) sched_(new TimerEvent(TimerEvent::RTO_SCAN, -1, nullptr), cfg_.rto_scan_ps);
     if ( cfg_.rlb ) sched_(new TimerEvent(TimerEvent::RLB_SLICE, -1, nullptr), 0); // first slice at t = 0
+    if ( trace_ && cfg_.slice_ps ) sched_(new TimerEvent(TimerEvent::TRACE_SLICE, -1, nullptr), 0);
 }
 
 // ------------------------------------------------------------------------------- queues
@@ -141,9 +143,11 @@ PacketEngine::enqueueHigh(Port& p, DataEvent* pkt)
         // opera-sim CompositeQueue: a trimmed header that finds the header queue full is returned
         // to its sender (once); anything else is dropped (counted).
         if ( pkt->kind == DataEvent::HEADER && !pkt->bounced ) {
+            tracePkt("bounce", pkt);
             bounce(pkt);
             return;
         }
+        tracePkt("hdrop", pkt);
         p.header_drops++;
         delete pkt;
         return;
@@ -186,6 +190,7 @@ PacketEngine::enqueue(int port, DataEvent* pkt)
             p.qbytes[LOW] -= victim->bytes;
             trim(victim);
             p.trims++;
+            tracePkt("trim", victim, ",\"port\":" + json::num(port));
             enqueueHigh(p, victim);
             p.q[LOW].push_back(pkt);
             p.qbytes[LOW] += pkt->bytes;
@@ -193,6 +198,7 @@ PacketEngine::enqueue(int port, DataEvent* pkt)
         else {
             trim(pkt);
             p.trims++;
+            tracePkt("trim", pkt, ",\"port\":" + json::num(port));
             enqueueHigh(p, pkt);
         }
     }
@@ -265,6 +271,7 @@ PacketEngine::startTx(int port)
         sched_(new TimerEvent(TimerEvent::AT_HOST, port, pkt), tx + cfg_.host_prop_ps);
         break;
     case UPLINK:
+        traceHop(port - 2 * cfg_.hosts_per_rack, pkt);
         send_(port - 2 * cfg_.hosts_per_rack, pkt, tx);
         pkts_fwd_++;
         break;
@@ -300,6 +307,10 @@ PacketEngine::onTimer(TimerEvent* ev)
         break;
     case TimerEvent::RLB_SEND:
         rlbSend(ev->flow);
+        break;
+    case TimerEvent::TRACE_SLICE:
+        traceQueues();
+        sched_(new TimerEvent(TimerEvent::TRACE_SLICE, -1, nullptr), cfg_.slice_ps);
         break;
     case TimerEvent::FLOW_START: {
         auto it = pending_.find(ev->flow);
@@ -399,15 +410,17 @@ PacketEngine::deliver(DataEvent* pkt)
     RxFlow& f = rx_raw_[static_cast<int64_t>(pkt->flow_id)];
     f.got += static_cast<uint64_t>(pkt->bytes);
     if ( f.got == pkt->flow_bytes ) {
-        recordFct(pkt->src_host, pkt->dst_host, pkt->flow_bytes, pkt->flow_start_ps, pkt->hops);
+        recordFct(pkt->src_host, pkt->dst_host, pkt->flow_bytes, pkt->flow_start_ps, pkt->hops, pkt->flow_id);
         rx_raw_.erase(static_cast<int64_t>(pkt->flow_id));
     }
     delete pkt;
 }
 
 void
-PacketEngine::recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, unsigned hops)
+PacketEngine::recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, unsigned hops, uint64_t flow_id)
 {
+    tr("\"type\":\"done\",\"f\":" + json::num(flow_id) + ",\"src\":" + json::num(src) + ",\"dst\":" +
+       json::num(dst) + ",\"bytes\":" + json::num(bytes) + ",\"start_ps\":" + json::num(start_ps) + ",\"hops\":" + json::num(static_cast<int>(hops)));
     char buf[160];
     std::snprintf(buf, sizeof buf, "FCT %d %d %" PRIu64 " %.9f %.9f hops %u", src, dst, bytes,
         (now_() - start_ps) * 1e-9, start_ps * 1e-9, hops);
@@ -480,11 +493,12 @@ PacketEngine::ndpAtSink(DataEvent* pkt)
         const uint64_t npkts = (k.flow_bytes + k.pkt_payload - 1) / k.pkt_payload;
         if ( k.seen.size() == npkts ) {
             k.done = true;
-            recordFct(k.src_host, k.dst_host, k.flow_bytes, k.start_ps, pkt->hops);
+            recordFct(k.src_host, k.dst_host, k.flow_bytes, k.start_ps, pkt->hops, pkt->flow_id);
         }
     }
     if ( data || !k.done ) {
         DataEvent* ctrl = newPacket(data ? DataEvent::ACK : DataEvent::NACK, k.dst_host, k.src_host, pkt->flow_id, seq);
+        if ( !data ) tracePkt("nack", ctrl);
         (data ? acks_ : nacks_)++;
         pacerSend(ctrl);
     }
@@ -562,6 +576,7 @@ PacketEngine::ndpAtSource(DataEvent* pkt)
         s.unacked.erase(pkt->seq);
         s.rtx.push_back(pkt->seq);
         rtx_nack_++;
+        tracePkt("rtx", pkt, ",\"why\":\"nack\"");
         if ( s.next_new >= s.flow.bytes ) ndpSend(s); // opera-sim: all new data sent -> resend now
         else if ( pkt->pull ) ndpSend(s);
         break;
@@ -575,6 +590,7 @@ PacketEngine::ndpAtSource(DataEvent* pkt)
         // we resend immediately (the non-SWALLOW variant in processRTS), which keeps the number
         // of packets in flight at the first window and never stalls. See docs/deviations.md.
         bounce_rx_++;
+        tracePkt("rtx", pkt, ",\"why\":\"bounce\"");
         s.unacked.erase(pkt->seq);
         s.rtx.push_front(pkt->seq);
         ndpSend(s);
@@ -594,6 +610,9 @@ PacketEngine::rtoScan()
         for ( auto u = s.unacked.begin(); u != s.unacked.end(); ) {
             if ( u->second != kInNic && now - u->second > cfg_.rto_ps ) {
                 s.rtx.push_back(u->first);
+                if ( trace_ )
+                    tr("\"type\":\"rtx\",\"why\":\"rto\",\"f\":" + json::num(static_cast<uint64_t>(id)) +
+                       ",\"seq\":" + json::num(u->first));
                 u = s.unacked.erase(u);
                 rtx_rto_++;
                 fired = true;
@@ -784,6 +803,7 @@ PacketEngine::rlbPurgeStale(Port& p)
         p.q[BULK].pop_front();
         p.qbytes[BULK] -= pkt->bytes;
         rlb_expired_++;
+        tracePkt("rlb_exp", pkt);
         rlbRequeue(pkt);
     }
 }
@@ -792,6 +812,7 @@ void
 PacketEngine::rlbNack(DataEvent* pkt)
 {
     rlb_nacks_++;
+    tracePkt("rlb_nack", pkt);
     rlbRequeue(pkt);
 }
 
@@ -813,17 +834,76 @@ PacketEngine::rlbDeliver(DataEvent* pkt)
         f.got += pkt->payload;
         rlb_rx_++;
         if ( f.got >= pkt->flow_bytes ) {
-            recordFct(pkt->orig_src_host, pkt->final_host, pkt->flow_bytes, pkt->flow_start_ps, pkt->hops);
+            recordFct(pkt->orig_src_host, pkt->final_host, pkt->flow_bytes, pkt->flow_start_ps, pkt->hops, pkt->flow_id);
             rx_raw_.erase(static_cast<int64_t>(pkt->flow_id));
         }
     }
     else { // intermediate: store for its second hop (opera-sim: nonlocal queue of this host)
         rlb_stored_++;
+        tracePkt("rlb_store", pkt);
         rlbPushBack(rlb_[localHost(pkt->dst_host)], true, pkt->final_host,
             Run { static_cast<int64_t>(pkt->flow_id), pkt->orig_src_host, pkt->final_host, pkt->flow_bytes,
                   pkt->flow_start_ps, pkt->seq, 1 });
     }
     delete pkt;
+}
+
+// ------------------------------------------------------------------------------- trace
+void
+PacketEngine::tracePkt(const char* type, const DataEvent* p, const std::string& extra) const
+{
+    if ( !trace_ ) return;
+    std::string b = "\"type\":\"" + std::string(type) + "\",\"k\":" + json::num(static_cast<int>(p->kind)) +
+                    ",\"c\":" + json::num(static_cast<int>(p->tclass)) + ",\"f\":" + json::num(p->flow_id) +
+                    ",\"seq\":" + json::num(p->seq) + ",\"src\":" + json::num(p->src_host) +
+                    ",\"dst\":" + json::num(p->dst_host);
+    if ( p->final_host >= 0 ) b += ",\"fin\":" + json::num(p->final_host) + ",\"org\":" + json::num(p->orig_src_host);
+    tr(b + extra);
+}
+
+void
+PacketEngine::traceHop(int uplink, const DataEvent* p) const
+{
+    // One rack-to-rack hop leaving this ToR on uplink `uplink` (= rotor switch). The peer rack is
+    // the switch's current matching (resolved from the schedule by rotortools.trace).
+    if ( !trace_ ) return;
+    tracePkt("hop", p, ",\"up\":" + json::num(uplink) + ",\"b\":" + json::num(p->bytes) +
+                           ",\"pay\":" + json::num(static_cast<int>(p->payload)) +
+                           (p->bounced ? ",\"bn\":1" : ""));
+}
+
+void
+PacketEngine::traceQueues() const
+{
+    // Slice-start snapshot. Per ToR uplink and summed over host NICs and downlinks: bytes queued
+    // in the HIGH (headers/control), LOW (low-latency data), BULK classes. ll[dst rack]: NDP bytes
+    // not yet sent by this rack's hosts (incl. pending retransmissions). rl / rn[dst rack]: RotorLB
+    // packets waiting at this rack's hosts, local (own flows) and nonlocal (stored two-hop).
+    auto cls3 = [](const Port& p) {
+        return std::vector<double> { p.qbytes[0], p.qbytes[1], p.qbytes[2] };
+    };
+    std::vector<std::vector<double>> up;
+    std::vector<double> nic(3, 0), down(3, 0);
+    const int H = cfg_.hosts_per_rack;
+    for ( int i = 0; i < static_cast<int>(ports_.size()); i++ ) {
+        auto v = cls3(ports_[i]);
+        if ( i < H ) for ( int c = 0; c < 3; c++ ) nic[c] += v[c];
+        else if ( i < 2 * H ) for ( int c = 0; c < 3; c++ ) down[c] += v[c];
+        else up.push_back(v);
+    }
+    std::vector<double> ll(cfg_.n_racks, 0), rl(cfg_.n_racks, 0), rn(cfg_.n_racks, 0);
+    for ( const auto& [id, s] : srcs_ ) {
+        if ( s.done ) continue;
+        const int d = s.flow.dst_host / H;
+        ll[d] += static_cast<double>(s.flow.bytes - std::min(s.flow.bytes, s.next_new)) +
+                 static_cast<double>(s.rtx.size()) * s.pkt_payload;
+    }
+    for ( const auto& h : rlb_ ) {
+        for ( const auto& [d, q] : h.local ) rl[d / H] += q.pkts;
+        for ( const auto& [d, q] : h.nonlocal ) rn[d / H] += q.pkts;
+    }
+    tr("\"type\":\"q\",\"up\":" + json::mat(up) + ",\"nic\":" + json::arr(nic) + ",\"down\":" + json::arr(down) +
+       ",\"ll\":" + json::arr(ll) + ",\"rl\":" + json::arr(rl) + ",\"rn\":" + json::arr(rn));
 }
 
 // ------------------------------------------------------------------------------- output

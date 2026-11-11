@@ -139,6 +139,7 @@ Rack::setupPacketMode(SST::Params& params)
             },
             [this](DataEvent* rep) { rlb_link_->send(rep); });
     }
+    if ( tracing() ) engine_->enableTrace([this](const std::string& body) { trace(body); });
     const std::string routes = params.find<std::string>("routes_file", "");
     if ( !routes.empty() ) {
         try {

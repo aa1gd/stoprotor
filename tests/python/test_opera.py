@@ -87,3 +87,24 @@ def test_fig4_path_lengths_match_paper():
     assert max(h) == 5
     e = op.expander_hist_from_file(EXPANDER_FILE)
     assert max(e) == 4 and sum(c for v, c in e.items() if v <= 2) / sum(e.values()) == pytest.approx(0.33, abs=0.03)
+
+
+def test_split_layout_islands_and_tolerant_routes():
+    """Connectivity helpers (viz connectivity panel; StopRotor will need the same check). The
+    generator's first realization for 8 racks, u = 4, seed 3 is split in one slice; opera_layout
+    rejects it unless require_connected=False."""
+    lay = op.opera_layout(8, 4, seed=3, n_runs=1, require_connected=False)
+    with pytest.raises(RuntimeError):
+        op.opera_layout(8, 4, seed=3, n_runs=1)              # the only realization is rejected
+    islands = [op.slice_islands(lay, k) for k in range(lay.n_slices)]
+    split = [k for k, i in enumerate(islands) if len(i) > 1]
+    assert split == [1] and islands[1] == [[0, 2, 4, 5], [1, 3, 6, 7]]
+    assert op.unreachable_pairs(islands[1]) == 16 and op.unreachable_pairs(islands[0]) == 0
+    assert op.path_length_hist(lay)[-1] == 2 * 16, "agrees with the shortest-path histogram"
+    assert op.slice_islands(lay, 1, exclude_reconfiguring=False) == [list(range(8))]
+    assert op.slices_connected(lay) == [k != 1 for k in range(lay.n_slices)]
+    with pytest.raises(RuntimeError):
+        op.routes_bfs(lay)
+    routes = op.routes_bfs(lay, allow_unreachable=True)
+    assert len(routes[1]) == 8 * 7 - 2 * 16 and (0, 1) not in routes[1] and (0, 2) in routes[1]
+    assert all(len(r) == 56 for k, r in enumerate(routes) if k != 1)

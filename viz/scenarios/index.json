@@ -156,5 +156,167 @@
    "Everything drains by slot 5."
   ],
   "tour": []
+ },
+ {
+  "file": "rotornet/7-connections-8racks.trace.json",
+  "title": "7 · Connections only: the 8-rack RotorNet (schedule only)",
+  "summary": "The same 8 racks and 4 rotor switches as scenarios 1–6, with no traffic: just which racks each switch connects in each slot. All switches reconfigure together at the end of every slot (RotorNet Fig 3). Pick a source and destination to see the direct circuit and RotorLB's earliest two-hop route.",
+  "watch": [
+   "Every rack pair gets a direct circuit once per 2-slot cycle (Connectivity panel).",
+   "Slot 1 has 16 circuits and slot 2 has 12: S3 is idle in slot 2, because 7 matchings fill 8 switch-slots (fill factor 7/8; the 'Circuits up' chart).",
+   "The path tool draws the direct circuit when it is up now; otherwise RotorLB's two-hop route, first hop now (solid) and second hop on a later slot's direct circuit (dashed)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: two-hop 0 → 2",
+    "step": 0,
+    "rack": 0,
+    "dst": 2,
+    "text": "Rack 0 and 2 have no circuit now (direct in 1 slot). The overlay shows RotorLB's two-hop route: first hop now via rack 1 (solid), second hop next slot (dashed). The routes table lists every destination."
+   },
+   {
+    "label": "Slot 2: S3 idle",
+    "step": 1,
+    "rack": 0,
+    "dst": 5,
+    "text": "Only 12 circuits: S3 has no matching this slot."
+   }
+  ]
+ },
+ {
+  "file": "rotornet/8-connections-crossover16.trace.json",
+  "title": "8 · Connections only: the authors' 16-rack layout (schedule only)",
+  "summary": "The authors' own 16-rack, 4-switch matchings (their 'crossover' layout, used for Fig 8a), with no traffic. 4 slots per cycle.",
+  "watch": [
+   "Every rack pair gets a direct circuit once per cycle; circuits per slot: 24–32 of 32.",
+   "Multi-hop through a slot's circuits: split in 4 of 4 slots (RotorNet does not route this way; compare with Opera, where it does)."
+  ],
+  "tour": [
+   {
+    "label": "Slot 1: two-hop beats direct, 0 → 2",
+    "step": 0,
+    "rack": 0,
+    "dst": 2,
+    "text": "Rack 0's direct circuit to 2 is 2 slots away, but via rack 1 (first hop now) the data arrives in 1 slot: the two-hop route RotorLB uses to spread skewed demand."
+   }
+  ]
+ },
+ {
+  "file": "opera/1-slices-8racks.trace.json",
+  "title": "Opera A · Slices of an 8-rack Opera (schedule only)",
+  "summary": "8 racks, u = 4 rotor switches with 2 matchings each, 100 µs slices (our generator, seed 1); 2 cycles of 8 slices. The switches reconfigure one at a time, offset by one slice (Opera Fig 6), so in every slice the other 3 form an expander that carries low-latency traffic.",
+  "watch": [
+   "Exactly one switch is dashed in every slice: it reconfigures in the last 10 µs of the slice, so low-latency paths avoid it for the whole slice (the purple path never uses a dashed chord).",
+   "Step through slices with the same source and destination: the low-latency path changes every slice, while the direct circuit appears once per cycle (the 'next direct circuit' countdown).",
+   "The timeline shows the expander's path length per slice: 1.7–2.2 hops on average over all rack pairs, never more than 5."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: path avoids S1",
+    "step": 0,
+    "rack": 0,
+    "dst": 5,
+    "text": "Rack 0 to 5 takes 2 hops (via S2 and S0); the direct 0–5 circuit comes in 2 slices on S2."
+   },
+   {
+    "label": "Slice 3: direct circuit",
+    "step": 2,
+    "rack": 0,
+    "dst": 5,
+    "text": "Now S2 connects 0 and 5 directly: the path is 1 hop. Bulk traffic for 0→5 would go now."
+   }
+  ]
+ },
+ {
+  "file": "opera/2-authors-108racks.trace.json",
+  "title": "Opera B · The authors' 108-rack Opera (schedule only)",
+  "summary": "The authors' topology file (opera-sim dynexp_N=108_k=12_1path): 108 racks, u = 6 switches with 18 matchings each, 60.5 µs slices, one 6.534 ms cycle of 108 slices.",
+  "watch": [
+   "Mean path length is 3.05–3.17 hops in every slice and never exceeds 5 (Opera Fig 4; Sec 4.1: 'worst case 5 hops').",
+   "Pick a far rack pair: the direct circuit can be most of a cycle away (from rack 0, up to 102 of 108 slices), which is why bulk traffic, not low-latency traffic, waits for it."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: 4 hops now",
+    "step": 0,
+    "rack": 0,
+    "dst": 107,
+    "text": "Rack 0 to rack 107 takes a 4-hop expander path in this slice; their direct circuit (S2) is 98 slices (5.9 ms) away."
+   },
+   {
+    "label": "Slice 3: a different path",
+    "step": 2,
+    "rack": 0,
+    "dst": 107,
+    "text": "Two slices later the expander has changed: the path is now 3 hops through different racks and switches."
+   }
+  ]
+ },
+ {
+  "file": "opera/3-split-8racks.trace.json",
+  "title": "Opera C · A slice with no path between some racks (schedule only)",
+  "summary": "Same size as Opera A (8 racks, u = 4, 100 µs slices), but an unlucky random layout (seed 3) that our generator would normally reject. In one slice per cycle, the 3 switches that are not reconfiguring do not connect every rack: the low-latency graph splits into islands.",
+  "watch": [
+   "Slice 2 (and 10): the Connectivity panel turns red. The racks split into islands {0, 2, 4, 5} and {1, 3, 6, 7}, so 16 of 28 rack pairs have no low-latency path.",
+   "Only S2, the switch reconfiguring at the end of that slice, bridges the two islands: counting its circuits too, everything is connected again. Opera's routing cannot use it, because it goes down before the slice ends.",
+   "The timeline's 'no path' chart is zero in every other slice. Stopping or failing a rotor (StopRotor) can produce the same picture."
+  ],
+  "tour": [
+   {
+    "label": "Slice 2: no path 0 → 1",
+    "step": 1,
+    "rack": 0,
+    "dst": 1,
+    "text": "Racks 0 and 1 are in different islands: every rack in {1, 3, 6, 7} is marked ✕ (no path from rack 0). S2's dashed circuits are the only links between the islands."
+   },
+   {
+    "label": "Slice 3: reconnected",
+    "step": 2,
+    "rack": 0,
+    "dst": 1,
+    "text": "One slice later S2 holds a new matching and another switch is reconfiguring; the graph is connected again and 0 → 1 takes 2 hops."
+   }
+  ]
+ },
+ {
+  "file": "opera/4-packets-8racks.trace.json",
+  "title": "Opera D · Packets: low-latency, trims, and bulk (8 racks)",
+  "summary": "A packet-level SST run of the 8-rack Opera from scenario A (NDP for low-latency flows, RotorLB for bulk), shown for 48 slices. Flows: a 300 KB flow from rack 0 to rack 5; a 6-to-1 incast of 150 KB flows into rack 0; a 20 MB flow from rack 2 to rack 6 (bulk: at or above the 15 MB cutoff); and two 600 KB flows from rack 4 to rack 3, one tagged bulk by the application.",
+  "watch": [
+   "Low-latency packets (ink arrows) take this slice's expander path: in slice 1 the 300 KB flow crosses 2 hops (racks [0, 1, 5]). Uncheck 'show traffic' to see the same path in the path tool.",
+   "The incast trims packets when queues fill (red ✕ badges): 117 trims in slice 2, and the receivers send 117 NACKs (red arrows; turn on 'ctrl') so the senders retransmit.",
+   "Bulk waits for circuits: the 20 MB flow sends directly only when a switch connects racks 2 and 6 (first in slice 7, on S2), and from slice 2 spreads two-hop via other racks (aqua, then orange second hops). It is still running at the end (FCT chart: 'running').",
+   "The FCT chart reveals flows as they finish. The tagged 600 KB bulk flow (hollow square) takes 4.17 ms; the same size as low-latency takes 0.53 ms."
+  ],
+  "tour": [
+   {
+    "label": "Slice 1: multi-hop path",
+    "step": 0,
+    "rack": 0,
+    "dst": 5,
+    "text": "The 300 KB flow from rack 0 crosses 2 hops this slice."
+   },
+   {
+    "label": "Slice 2: trims",
+    "step": 1,
+    "rack": 0,
+    "dst": 5,
+    "text": "117 trims at full queues; hover a ✕ badge for the flows."
+   },
+   {
+    "label": "Slice 7: bulk goes direct",
+    "step": 6,
+    "rack": 2,
+    "dst": 6,
+    "text": "S2 connects racks 2 and 6: the 20 MB flow sends directly (blue)."
+   },
+   {
+    "label": "Last slice: FCTs",
+    "step": 47,
+    "rack": 4,
+    "dst": 3,
+    "text": "Every low-latency flow has finished; the 20 MB bulk flow is still running."
+   }
+  ]
  }
 ]

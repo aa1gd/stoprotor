@@ -90,10 +90,15 @@ public:
     using Now        = std::function<uint64_t()>;
     using CircuitEnd = std::function<uint64_t(int uplink)>;    // end of the ACTIVE phase now, 0 if down
     using ToMaster   = std::function<void(DataEvent* report)>;
+    using TraceFn    = std::function<void(const std::string& body)>; // one JSONL record (no braces)
 
     PacketEngine(const PacketConfig& cfg, SST::Output& out, SendUplink send, Schedule sched, Now now);
     void enableRlb(CircuitEnd circuit_end, ToMaster to_master);
     void onCommit(DataEvent* commit);                // takes ownership
+    // Packet trace for the visualizer (PLAN 4.1 stage B; docs/trace-format.md): small runs only.
+    // Records every rack-to-rack hop, trims, NACKs, retransmissions, RotorLB requeues, flow
+    // completions, and a queue snapshot at every slice start. Never changes the simulation.
+    void enableTrace(TraceFn fn) { trace_ = std::move(fn); }
     ~PacketEngine();
 
     void loadRoutes(const std::string& path);
@@ -166,7 +171,11 @@ private:
     void       pacerSend(DataEvent* ackOrNack);
     void       pacerTick(int local_host);
     void       rtoScan();
-    void       recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, unsigned hops);
+    void       recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, unsigned hops, uint64_t flow_id);
+    void       tr(const std::string& body) const { if ( trace_ ) trace_(body); }
+    void       traceHop(int uplink, const DataEvent* pkt) const;
+    void       tracePkt(const char* type, const DataEvent* pkt, const std::string& extra = "") const;
+    void       traceQueues() const;
 
     PacketConfig cfg_;
     SST::Output& out_;
@@ -212,6 +221,7 @@ private:
     void rlbRequeue(DataEvent* pkt);
     void rlbPurgeStale(Port& p);     // host NIC: bulk that can no longer make its circuit
     void rlbDeliver(DataEvent* pkt);
+    TraceFn    trace_;
     CircuitEnd circuit_end_;
     ToMaster   to_master_;
     std::vector<RlbHost> rlb_;

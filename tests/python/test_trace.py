@@ -1,6 +1,7 @@
 """PLAN step 1.5: trace output. Schema validity plus internal consistency of the replay."""
 
 import copy
+import json
 import shutil
 
 import jsonschema
@@ -131,3 +132,75 @@ def test_crossover16_trace_validates():
     tr = make_trace(None, None, "permutation:3", "rotorlb", cycles=1, crossover16=True)
     validate(tr)
     assert tr["meta"]["n_racks"] == 16 and len(tr["steps"]) == 4
+
+
+# --------------------------------------------------------------------------- Opera (PLAN 4.1)
+def _phase(sw, t_ns):
+    """(matching index, up?) of a schedule switch at time t: rotorsim's offset dwell schedule."""
+    k = (t_ns - sw.offset_ns) // sw.dwell_ns
+    in_dwell = (t_ns - sw.offset_ns) - k * sw.dwell_ns
+    return k % len(sw.matchings), in_dwell < sw.dwell_ns - sw.reconfig_ns
+
+
+def test_opera_slice_trace_follows_the_schedule_and_routes():
+    from rotortools import opera as op
+    from rotortools.trace import make_opera_trace
+    lay = op.opera_layout(8, 4, seed=1)
+    slice_ns, r_ns = 100_000, 10_000
+    tr = make_opera_trace(lay, slice_ns, r_ns, cycles=2)
+    validate(tr)
+    sch = op.to_schedule(lay, slice_ns, r_ns)
+    routes = op.routes_bfs(lay)
+    assert tr["meta"]["step"] == "slice" and tr["meta"]["mode"] == "schedule"
+    assert len(tr["steps"]) == 2 * lay.n_slices
+    for st in tr["steps"]:
+        mid, late = st["t_start_ns"] + slice_ns // 2, st["t_end_ns"] - r_ns // 2
+        reconf = [w["id"] for w in st["switches"] if w["state"] == "RECONFIGURING"]
+        assert len(reconf) == 1
+        for w in st["switches"]:
+            sw = sch.switches[w["id"]]
+            m, up = _phase(sw, mid)
+            assert (w["matching"], up) == (m, True), "every circuit is up mid-slice"
+            # the RECONFIGURING switch is exactly the one that is down in the slice's last r
+            assert (not _phase(sw, late)[1]) == (w["id"] == reconf[0])
+            assert w["pairs"] == [[a, b] for a, b in enumerate(sw.matchings[m]) if b > a]
+        k = st["slot_in_cycle"]
+        assert {(r["src"], r["dst"]): r["hops"] for r in st["routes"]} == routes[k]
+        assert reconf[0] not in {s for r in st["routes"] for s in r["hops"]}
+
+
+def test_opera_sim_trace_has_no_embedded_routes_and_validates():
+    from rotortools import opera as op
+    from rotortools.operasim import OPERA_TOPOLOGY
+    from rotortools.trace import make_opera_trace
+    from rotortools.workloads import opera_sim_dir
+    lay, _ = op.load_opera_sim(opera_sim_dir() / OPERA_TOPOLOGY)
+    tr = make_opera_trace(lay, int(round(lay.timing_ns["slice_ns"])), int(round(lay.timing_ns["r_ns"])))
+    validate(tr)
+    assert len(tr["steps"]) == 108 and "routes" not in tr["steps"][0]
+    assert [sum(w["state"] == "RECONFIGURING" for w in st["switches"]) for st in tr["steps"]] == [1] * 108
+
+
+def test_rotornet_schedule_trace_follows_the_schedule(tmp_path):
+    """Connections-only RotorNet trace: every switch's matching and circuits match the rotorsim
+    schedule mid-slot, all switches are ACTIVE (they reconfigure together), and the CLI writes it."""
+    from rotortools import topology as tp
+    from rotortools.trace import main, make_rotornet_schedule_trace
+    lay = tp.crossover16_layout()
+    slot_ns, r_ns = 100_000, 10_000
+    tr = make_rotornet_schedule_trace(lay, slot_ns, r_ns, cycles=2)
+    validate(tr)
+    sch = tp.to_schedule(lay, slot_ns, r_ns)
+    assert tr["meta"]["mode"] == "schedule" and tr["meta"]["step"] == "slot" and tr["meta"]["network"] == "rotornet"
+    assert len(tr["steps"]) == 2 * lay.n_m
+    for st in tr["steps"]:
+        mid, late = st["t_start_ns"] + slot_ns // 2, st["t_end_ns"] - r_ns // 2
+        for w in st["switches"]:
+            sw = sch.switches[w["id"]]
+            m, up = _phase(sw, mid)
+            assert w["state"] == "ACTIVE" and (w["matching"], up) == (m, True)
+            assert not _phase(sw, late)[1], "every switch is down in the slot's last r"
+            assert w["pairs"] == [[a, b] for a, b in enumerate(sw.matchings[m]) if b > a]
+    out = tmp_path / "rn.json"
+    main(["--schedule-only", "--racks", "8", "--switches", "4", "-o", str(out)])
+    validate(json.loads(out.read_text()))

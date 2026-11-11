@@ -428,7 +428,7 @@ docs/papers/                 # the PDFs
 
 ## Phase 4 — Opera interactive visualizer
 
-### ☐ 4.1 Extend the visualizer for Opera
+### ☑ 4.1 Extend the visualizer for Opera
 - **Time:** time advances by **slice** (fine-grained enough to show packets in flight),
   and the slice/cycle position is shown.
 - **Rotors:** the reconfiguring switch in each slice is highlighted, with the expander
@@ -442,6 +442,17 @@ docs/papers/                 # the PDFs
   displayed.
 - **Accept when:** the Phase 2 checks pass on Opera traces, and RotorNet traces still
   render.
+- **Progress (2026-11-11), stage A of 2 (D16):** slice stepping, the reconfiguring switch,
+  the expander, the path tool (current path plus the next direct circuit), and a path-length
+  timeline, from schedule-only traces (`rotortools.trace --opera` / `--opera-sim`).
+- **Progress (2026-11-11), stage B (D17):** packet tracing in SST (`configs/opera/packet.py
+  --trace 1`) and `rotortools.trace.make_opera_packet_trace`. The viewer shows low-latency
+  hops, trimmed headers and control packets (NACKs marked), trim badges, bulk via RotorLB
+  (direct / indirect / second hop), per-class rack queues and ToR port classes, queued bytes,
+  and an FCT chart with the 15 MB cutoff and the classifier decision (size or tag). Scenario
+  Opera D. Added at Godwin's request: a network key, per-slice connectivity (Opera C), a
+  RotorNet connections-only view (scenarios 7 and 8), and a "show traffic" toggle.
+  **Signed off by Godwin 2026-11-11.**
 
 ### ☐ 4.2 Opera teaching scenarios
 1. **Opera paper Fig 5:** 8 ToRs, 4 switches, 2 matchings each, with the red indirect

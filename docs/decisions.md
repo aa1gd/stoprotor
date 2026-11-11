@@ -102,3 +102,37 @@ exactly (202/202 flows), so re-running would spend hours of laptop time to regen
 numbers. Our runs use the authors' own flow files, so every flow in our output has a counterpart
 in theirs. Statistics follow their `plotter.m` (mean at 1% load, 99th percentile otherwise,
 `sorted[round(p·n)]`, `rotortools.fctstats`).
+
+## D16 (2026-11-11) — Opera visualizer: the schedule first, and the viewer computes paths
+PLAN 4.1 is built in two stages. Stage A (this decision) needs only the schedule:
+- slices;
+- the reconfiguring switch;
+- the expander of the other u − 1 switches;
+- the path tool, with the current shortest path and the next direct circuit.
+
+Stage B adds packet-level traffic from SST (low-latency packets, NDP trims and NACKs, bulk sends,
+per-class queues). It needs new trace events in `PacketEngine`.
+
+The viewer computes paths in JavaScript instead of reading them from the trace. With 108 racks,
+the routes for every pair and slice would add about 1.3M entries to the trace. The BFS uses the
+same tie-breaking as `rotortools.opera.routes_bfs`, and small traces embed `routes` so a test
+checks the two against each other. For the authors' 108-rack file, the simulator uses the
+authors' label-switched paths, not our BFS. So in large traces the path tool shows **a**
+shortest path, which may differ from the authors' choice among equal-length paths.
+
+
+## D17 (2026-11-11) — Opera packet traces: per-slice aggregates from per-hop records
+The simulator writes one JSONL record per rack-to-rack hop (at the sending ToR's uplink), plus
+trims, NACKs, retransmissions, RotorLB requeues, completions, and a queue snapshot at every
+slice start. `rotortools.trace.build_packet_trace` aggregates them per slice: low-latency data
+per (flow, hop), headers per (flow, hop), control per hop, and bulk with RotorNet's
+direct / indirect / second_hop meanings. The peer rack of a hop comes from the schedule (the
+matching the switch holds at the departure time), so packets carry no extra fields. Tracing
+is behind one branch per hook and uses no randomness, so traced and untraced runs are identical
+(tested). It is meant for small runs: one record per packet hop.
+
+Colors: bulk keeps the validated categorical slots 1–3. No fourth hue passes the palette
+validator next to them (all-pairs CVD and normal-vision floors), so low-latency data is ink,
+headers are dashed ink, control packets are thin gray, and trims and NACKs use the status red,
+always with a ✕ and a label. The violet path overlay appears in packet traces only while traffic
+is hidden, so it never sits next to the blue bulk arrows.

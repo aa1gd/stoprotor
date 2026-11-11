@@ -583,3 +583,113 @@ Format:
   - **Optional:** a longer Fig 7 run at high load to get bulk statistics without window bias
     (about 3 h per load for 10 s of arrivals).
 
+## 2026-11-11 — P4.1 Opera visualizer, stage A (schedule; PR open for sign-off)
+- Author/session: Godwin (Claude Code), overnight.
+- Done:
+  - `rotortools.trace.make_opera_trace` and the CLI `--opera` / `--opera-sim` write one step
+    per slice (mode `schedule`). Exactly one switch is `RECONFIGURING` per slice; small traces
+    embed the BFS routes.
+  - Viewer (`viz/model.js`): `slicePath` (BFS with the simulator's tie-breaking),
+    `nextDirect`, `pathLengths`, and slice-aware series.
+  - Viewer (`viz/app.js`): slice clock; reconfiguring circuits dashed; path tool panel and
+    overlay (click sets the source, shift-click sets the destination); a routes table as the
+    table view; a path-length timeline; and a large-network layout (108 racks).
+  - Two scenarios: an 8-rack Opera (u = 4) and the authors' 108-rack file.
+- Evidence:
+  - Node: 35 viz tests pass. The JS path equals the simulator's routes for all 56 pairs in all
+    16 slices, never uses the reconfiguring switch, and every hop is an up circuit.
+    `nextDirect` is the first slice with the circuit.
+  - pytest: the trace's matchings and up/down states equal the rotorsim schedule at mid-slice
+    and in the last r of each slice. The authors' 108-rack trace validates (406 KiB).
+  - Headless-Chrome screenshots of both Opera scenarios and a RotorNet scenario
+    (unchanged).
+  - 108-rack path length: mean 3.05–3.17 hops per slice, max 5 (the paper says worst case
+    5).
+- Left: stage B (packet tracing) and Godwin's sign-off on the look.
+
+
+## 2026-11-11 — P4.1 stage A, follow-up: network key and connectivity (Godwin's requests)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - A key for the Opera network view: circuit, reconfiguring circuit (dashed), path, source,
+    destination, relay, and (when the trace has a split slice) racks with no path.
+  - Connectivity, computed by the viewer for every slice (`model.js` `connectivity`,
+    `neverDirect`). It shows the islands of the low-latency graph and of all up circuits,
+    and the pairs that never get a direct circuit in a cycle. A Connectivity panel uses ✓/✕
+    with labels. Racks with no path from the source get a red dashed ring and a ✕. The path
+    tool explains a missing path, and a timeline chart counts pairs with no path per slice.
+  - `rotortools.opera`: `slice_islands`, `unreachable_pairs`; `opera_layout(...,
+    require_connected=False)`; `routes_bfs(..., allow_unreachable=True)` (used by traces).
+  - Scenario **Opera C**: the generator's first realization for 8 racks, u = 4, seed 3 (which
+    it normally rejects). Slice 2 of each cycle splits into {0, 2, 4, 5} and {1, 3, 6, 7}
+    (16 of 28 pairs with no path); only the reconfiguring switch S2 bridges them.
+- Evidence:
+  - Node: 47 viz tests pass. Islands partition the racks, the routes embedded in small traces
+    are present exactly for the reachable pairs, Opera A and B are connected in every slice,
+    and C splits once per cycle.
+  - Hand-made 4-rack case: islands, `slicePath` = null, and `neverDirect` = 2.
+  - pytest: 148 pass, including the new islands/tolerant-routes test. The committed scenarios
+    equal the generator's output.
+  - Headless-Chrome screenshots of C at the split slice and of B.
+  - Cost: islands for all 108 slices of the 108-rack trace take 19 ms, computed once at load.
+
+## 2026-11-11 — P4.1 stage A, follow-up: RotorNet connections-only view (Godwin's request)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - `rotortools.trace.make_rotornet_schedule_trace`, plus the CLI `--schedule-only`: a
+    RotorNet trace with no traffic.
+  - In the viewer, RotorNet schedule traces get the connectivity panel (direct coverage per
+    cycle, circuits this slot, and multi-hop islands for comparison with Opera), a RotorNet
+    path tool (`model.js` `twoHop`: RotorLB's earliest two-hop route, drawn solid now and
+    dashed later), a circuits-per-slot chart, and a routes table.
+  - A "show traffic" box on every trace with traffic, so the connections-only view stays
+    available once Opera packet traces (stage B) arrive.
+  - Scenarios 7 (the 8-rack layout of scenarios 1–6) and 8 (the authors' 16-rack crossover
+    layout; it shows a pair where two-hop beats waiting for the direct circuit). Their claims
+    are asserted by `rotortools.scenarios`.
+- Evidence:
+  - Node: 58 viz tests pass. `twoHop` equals a brute-force search over every slot and pair in
+    both traces, including the tie-break.
+  - pytest: 151 pass. The new trace's matchings and up/down states equal the rotorsim schedule,
+    and the CLI output validates.
+  - Screenshots: scenarios 7 and 8, and scenario 3 with traffic hidden.
+
+## 2026-11-11 — P4.1 stage B: Opera packet traces in the visualizer
+- Author/session: Godwin (Claude Code).
+- Done:
+  - **SST (`PacketEngine`):** an optional trace (rack `trace=1`). It records hops, trims,
+    NACKs, retransmissions (NACK / bounce / RTO), header drops and bounces, RotorLB requeues
+    (missed circuit, expired in the NIC), stored two-hop packets, completions, and a per-slice
+    queue snapshot. Switch drops now name the packet. Wired through
+    `configs/opera/packet.py --trace` and `run_packet(trace=True)`.
+  - **Python:** `rotortools.trace.build_packet_trace` / `make_opera_packet_trace` (D17). Schema
+    additions are optional: transfer kinds header and ctrl, `events`, `pkt_queues`,
+    top-level `flows`. `write_htsim` can tag only some flows.
+  - **Viewer:**
+    - low-latency, header and control arrows, with NACK labels and ✕ trim badges;
+    - bulk drawn in the RotorNet kinds;
+    - a per-class rack panel (NDP bytes waiting, RotorLB local and stored) and a ToR port class
+      table;
+    - queued-bytes timeline;
+    - an FCT chart revealed as flows finish, with the cutoff line and the classifier decision
+      (filled = by size, hollow = by tag);
+    - a packet table of transfers and events.
+  - **Scenario Opera D:** 8 racks; a multi-hop 300 KB flow, a 6-to-1 incast (117 trims and 117
+    NACKs in slice 2), a 20 MB bulk flow (direct and two-hop; still running), and 600 KB bulk by
+    tag vs low-latency (4.17 vs 0.53 ms). All claims are asserted at generation.
+- Evidence:
+  - pytest: 159 pass. `test_packet_trace.py` checks:
+    - FCTs and counters are identical with tracing on;
+    - every hop uses a circuit that is up;
+    - low-latency packets are conserved per relay rack (in − out = trims);
+    - source sends = packets + retransmissions;
+    - trims, NACKs, retransmissions and RotorLB counts equal the simulator's counters;
+    - bulk hops = sent − requeued, and stored = indirect;
+    - delivered = payload reaching the final rack;
+    - queues start and end empty.
+  - Node: 70 pass. Opera D rack panel rows and port table equal the snapshots, the queued
+    series equals the snapshot totals, and the FCT chart reveals each flow exactly at completion.
+  - Headless-Chrome screenshots of Opera D (slices 2, 7, 48), Opera A, and RotorNet scenario 3
+    (unchanged).
+- Signed off by Godwin (2026-11-11): "opera d is good. the new features are good." 4.1 ticked.
+  Next: PLAN 4.2 (teaching scenarios; Opera D covers part of its scenario 2).

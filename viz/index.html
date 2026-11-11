@@ -59,10 +59,14 @@
     <div class="panel-head">
       <h2>Network <span class="muted" id="net-sub"></span></h2>
       <div class="legend toggles" id="kind-legend" aria-label="Show/hide transfer kinds"></div>
+      <div class="legend" id="net-legend" aria-label="Network key" hidden></div>
     </div>
-    <label class="focus muted"><input type="checkbox" id="focus"> show only transfers touching the selected rack</label>
+    <div class="net-opts">
+      <label class="focus muted" id="traffic-label"><input type="checkbox" id="traffic" checked> show traffic (uncheck for connections only)</label>
+      <label class="focus muted" id="focus-label"><input type="checkbox" id="focus"> show only transfers touching the selected rack</label>
+    </div>
     <svg id="network" viewBox="-330 -330 660 660" role="img" aria-label="Racks, circuits and transfers in this slot"></svg>
-    <p class="hint muted">Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).</p>
+    <p class="hint muted" id="net-hint">Click a rack to inspect it. Arrow width ∝ bytes. Gray chords = circuits up this slot (label = rotor switch).</p>
   </section>
 
   <section class="side">
@@ -70,7 +74,20 @@
       <h2>Rotor switches</h2>
       <div id="switches"></div>
     </div>
-    <div class="panel">
+    <div class="panel" id="conn-panel" hidden>
+      <h2>Connectivity <span class="muted">(which rack pairs can reach each other)</span></h2>
+      <div id="conn-info"></div>
+    </div>
+    <div class="panel" id="path-panel" hidden>
+      <h2 id="path-title">Path tool</h2>
+      <div class="path-pick">
+        <label>from rack <select id="path-src" aria-label="Path source rack"></select></label>
+        <label>to rack <select id="path-dst" aria-label="Path destination rack"></select></label>
+      </div>
+      <p class="hint muted">Click a rack to set the source; shift-click (or the menu) sets the destination.</p>
+      <div id="path-info"></div>
+    </div>
+    <div class="panel" id="rack-panel">
       <div class="panel-head">
         <h2 id="rack-title">Rack</h2>
         <div class="toggle" role="radiogroup" aria-label="Queue snapshot">
@@ -85,15 +102,17 @@
   </section>
 
   <section class="panel timeline-panel">
-    <h2>Timeline <span class="muted">(click a slot to jump)</span></h2>
+    <h2>Timeline <span class="muted" id="timeline-sub">(click a slot to jump)</span></h2>
     <div class="charts">
-      <figure><figcaption>Throughput per slot (relative to circuit-up capacity)</figcaption><svg id="chart-thr"></svg></figure>
-      <figure><figcaption>Queued at slot end (bytes)</figcaption><div class="legend" id="queued-legend"></div><svg id="chart-queued"></svg></figure>
+      <figure><figcaption id="cap-thr">Throughput per slot (relative to circuit-up capacity)</figcaption><div class="legend" id="thr-legend"></div><svg id="chart-thr"></svg></figure>
+      <figure id="fig-conn" hidden><figcaption id="cap-conn">Rack pairs with no path, per slice</figcaption><div class="legend" id="conn-legend"></div><svg id="chart-conn"></svg></figure>
+      <figure id="fig-fct" hidden><figcaption>Flow completion time vs size <span class="muted" id="fct-sub"></span></figcaption><div class="legend" id="fct-legend"></div><svg id="chart-fct"></svg></figure>
+      <figure id="fig-queued"><figcaption id="cap-queued">Queued at slot end (bytes)</figcaption><div class="legend" id="queued-legend"></div><svg id="chart-queued"></svg></figure>
     </div>
   </section>
 
   <section class="panel table-panel">
-    <h2>Transfers this slot <span class="muted">(table view)</span></h2>
+    <h2 id="table-title">Transfers this slot <span class="muted">(table view)</span></h2>
     <table id="transfers"><thead><tr><th>kind</th><th>switch</th><th>from → to</th><th>via</th><th>bytes</th><th>circuit-slots</th><th>parts</th></tr></thead><tbody></tbody></table>
   </section>
 </main>
