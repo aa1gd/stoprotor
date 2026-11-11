@@ -1,0 +1,13 @@
+# PLAN 3.5: cross-validate our SST Opera against the authors' opera-sim on identical inputs:
+# the authors' 108-rack topology file (60.5 us slices, label-switched paths), the same flow file
+# (Poisson arrivals, explicit seed), 15 MB bulk cutoff, NDP cwnd 20, 8-packet (12 KB) queues.
+workload: websearch
+loads: [0.01, 0.05]          # fraction of host link capacity
+arrivals_s: 0.05             # Poisson arrivals over this window ...
+simtime_s: 0.1               # ... then run until this time (drain; bulk flows need a few cycles)
+seed: 1
+cutoff_bytes: 15000000
+rlb_epsilon_ns: 48800        # opera-sim RlbModule slot = (u-1) * slice + epsilon (file: 48.8 us)
+buckets: [0, 10000, 100000, 1000000, 15000000, 1.0e+12]
+bucket_labels: ["<10 KB", "10-100 KB", "0.1-1 MB", "1-15 MB", ">=15 MB (bulk)"]
+quick: {loads: [0.01], arrivals_s: 0.002, simtime_s: 0.03}
