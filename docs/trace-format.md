@@ -140,10 +140,37 @@ low-latency graph. Cost: one graph traversal per slice (islands), computed once 
 loads: about 19 ms for all 108 slices of the 108-rack trace (the all-pairs path-length chart,
 which already existed, takes about 110 ms).
 
+## Opera packet traces (`meta.mode = "packet"`, PLAN 4.1 stage B)
+
+`rotortools.trace.make_opera_packet_trace(layout, flows, slice_ns, reconfig_ns, n_steps)` runs a
+small packet-mode Opera simulation (NDP + RotorLB) with `trace=1` and merges it. **Small runs
+only**: the simulator writes one JSONL record per rack-to-rack packet hop. Tracing never changes
+the simulation (`tests/python/test_packet_trace.py` checks FCTs and counters are identical).
+
+Each step is one slice, with the schedule fields of an Opera schedule trace plus:
+
+- `transfers[]`, aggregated over the slice. Every entry has `packets`, `t_first_ns` and
+  `t_last_ns` (departure times from the sending ToR).
+  - `lowlat`: low-latency data of one `flow` over one hop (`bytes` = payload).
+  - `header`: NDP headers of one `flow` (packets trimmed earlier on their path).
+  - `ctrl`: ACK / NACK / PULL packets on one hop (`acks`, `nacks`, `pulls`).
+  - `direct`, `indirect`, `second_hop`: RotorLB bulk, with the RotorNet meanings and `parts`.
+- `events[]`: counts per `(type, rack, flow)`. `trim` (`where`: uplink S*k* or downlink),
+  `nack` (sent by the receiver), `rtx` (`why`: nack, bounce, rto), `bounce`, `hdrop`,
+  `rlb_nack` (bulk that missed its circuit at the ToR), `rlb_exp` (expired in the host NIC),
+  `rlb_store` (stored at an intermediate rack), and `done` (flow completed).
+- `drops[]`: packets that reached a reconfiguring rotor switch (`flow`, `kind`, `class`).
+- `pkt_queues.start` / `.end`: per rack, bytes queued in the HIGH / LOW / BULK classes of each
+  uplink (`up`), and summed over host NICs (`nic`) and downlinks (`down`). `ll[dst rack]` holds
+  the NDP bytes the rack's hosts have not sent yet. `rl` and `rn[dst rack]` hold RotorLB packets
+  waiting, local and stored two-hop.
+- `delivered[rack]`: payload that reached its final rack.
+
+The top-level `flows[]` lists every flow with its `class` (`lowlat` or `bulk`), `by`
+(`size`: the `lowlat_cutoff` classifier, 15 MB in Opera Sec 4.2; or `tag`: an application tag
+in the flow file), and `end_ns` (null = unfinished).
+
 ## Planned extensions (no version bump needed)
 
-- **Opera packet mode** (Phase 4.1, rest): `meta.mode = "packet"`. Low-latency packets appear
-  as `transfers[].kind = "lowlat"` with a `path`, plus per-class queues (low-latency, bulk,
-  header) and NDP trims and NACKs.
 - **StopRotor** (Phase 5): `switches[].state = "STOPPED"`, and switches may keep a
   `matching` across steps.

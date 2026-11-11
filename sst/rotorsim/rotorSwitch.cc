@@ -90,7 +90,14 @@ RotorSwitch::handleData(SST::Event* ev, int port)
     if ( peer < 0 || !ports_[peer] ) {
         n_dropped_++;
         stat_dropped_->addData(1);
-        trace_.write(nowPs(), "\"switch\":" + json::num(id_) + ",\"type\":\"drop\",\"from\":" + json::num(port));
+        {
+            // packet mode: identify the dropped packet (visualizer); fluid probes have no flow
+            const auto* de = dynamic_cast<const DataEvent*>(ev);
+            trace_.write(nowPs(), "\"switch\":" + json::num(id_) + ",\"type\":\"drop\",\"from\":" + json::num(port) +
+                                      (de ? ",\"k\":" + json::num(static_cast<int>(de->kind)) + ",\"c\":" +
+                                                json::num(static_cast<int>(de->tclass)) + ",\"f\":" + json::num(de->flow_id)
+                                          : std::string()));
+        }
         if ( verbose_ )
             getSimulationOutput().output("t=%" PRIu64 " ps  switch %d: DROP from rack %d (%s, matching %d)\n",
                 nowPs(), id_, port, toString(phase_.state), phase_.matching);

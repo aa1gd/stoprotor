@@ -137,7 +137,7 @@ class TimerEvent : public SST::Event
 {
 public:
     enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3, PACER = 4, RTO_SCAN = 5,
-                          RLB_SLICE = 6, RLB_SEND = 7 };
+                          RLB_SLICE = 6, RLB_SEND = 7, TRACE_SLICE = 8 };
     TimerEvent() = default;
     TimerEvent(Kind kind, int port, DataEvent* pkt, int64_t flow = -1) :
         SST::Event(),
