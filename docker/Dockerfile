@@ -104,6 +104,20 @@ RUN set -eux; \
     rm -rf "${OPERA_SIM}/.git"; \
     ls "${OPERA_SIM}"/src/*/datacenter/htsim_*
 
+# ---- Reference model: RotorNet Matlab scripts (run under GNU Octave) -----------------------
+# Authors' fluid-flow model of RotorNet/RotorLB from the SIGCOMM '17 paper, BSD-3, one directory
+# per paper figure (7-12). Used unmodified as ground truth for our SST RotorLB (PLAN 0.5).
+# Their drivers need Matlab's Parallel Toolbox (parpool/parfor); our own Octave drivers in
+# tools/rotornet_ref/ call their RotorLB.m functions directly instead.
+ARG ROTORNET_COMMIT=1ac89e5050181a080ce89e3a78adb3566cb42c58
+ENV ROTORNET_REF=/opt/rotornet
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends octave \
+ && rm -rf /var/lib/apt/lists/* \
+ && git clone --quiet https://github.com/TritonNetworking/rotornet "${ROTORNET_REF}" \
+ && git -C "${ROTORNET_REF}" checkout --quiet "${ROTORNET_COMMIT}" \
+ && rm -rf "${ROTORNET_REF}/.git"
+
 # ---- Non-root user ------------------------------------------------------------------------
 # Ubuntu 24.04 ships a default `ubuntu` user at UID 1000; replace it with `dev`.
 # Rootless podman runs with --userns=keep-id so the host UID maps to `dev` and files written
