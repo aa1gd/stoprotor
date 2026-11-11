@@ -20,4 +20,8 @@ echo "### rotornet-ref: authors' RotorLB Matlab model under Octave (16 racks, ~1
 bash tests/rotornet_ref/run.sh
 
 echo
+echo "### rotorsim: our SST element library skeleton (2-4 racks, ~1 s)"
+bash tests/rotorsim/run.sh
+
+echo
 echo "ALL TESTS PASSED"

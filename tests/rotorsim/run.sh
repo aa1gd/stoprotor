@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# PLAN step 1.1: build the rotorsim element library and run skeleton scenarios (~1 s total).
+set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repo"
+make -s -C sst/rotorsim
+run() { sst --add-lib-path=sst/rotorsim/build configs/test/rotor_smoke.py --model-options="$*" 2>&1; }
+
+python3 - "$(run configs/test/two_rack.sched 350us 1)" "$(run configs/test/four_rack.sched 600us 0)" \
+          "$(run configs/test/four_rack_offset.sched 400us 0)" <<'PY'
+import re, sys
+
+def parse(out):
+    racks, sw = {}, {}
+    for line in out.splitlines():
+        m = re.match(r"ROTORSIM rack (\d+): circuits_up=(\d+) probes_tx=\d+ probes_rx=(\d+) "
+                     r"from=\{([^}]*)\} mismatches=(\d+) misdelivered=(\d+)", line)
+        if m:
+            frm = dict(tuple(map(int, kv.split(":"))) for kv in m[4].split(",") if kv)
+            racks[int(m[1])] = dict(up=int(m[2]), rx=int(m[3]), frm=frm, mis=int(m[5]), bad=int(m[6]))
+        m = re.match(r"ROTORSIM switch (\d+): forwarded=(\d+) dropped=(\d+) reconfigurations=(\d+)", line)
+        if m:
+            sw[int(m[1])] = dict(fwd=int(m[2]), drop=int(m[3]), reconf=int(m[4]))
+    return racks, sw
+
+fails = []
+def check(name, cond, detail=""):
+    print(f"  [{'ok' if cond else 'FAIL'}] {name} {detail}")
+    if not cond: fails.append(name)
+
+# 1) 2 racks, 1 switch, 350 us: circuits up at 0,100,200,300 us; late probes hit reconfig 3x each.
+racks, sw = parse(sys.argv[1])
+print("two_rack (PLAN 1.1 acceptance: 2 racks, 1 switch):")
+check("runs to completion with both racks + switch reporting", len(racks) == 2 and len(sw) == 1)
+check("4 circuit-ups and 4 probes per rack", all(r["up"] == 4 and r["rx"] == 4 for r in racks.values()),
+      str({k: (v["up"], v["rx"]) for k, v in racks.items()}))
+check("probes arrive from the peer", racks[0]["frm"] == {1: 4} and racks[1]["frm"] == {0: 4})
+check("late probes dropped during the 3 reconfigurations (90,190,290 us)", sw[0]["drop"] == 6 and sw[0]["reconf"] == 3, str(sw[0]))
+check("switch schedule == rack schedule copies", all(r["mis"] == 0 and r["bad"] == 0 for r in racks.values()))
+
+# 2) 4 racks, 1 switch, 3 matchings, 600 us = 2 cycles: each rack hears each peer twice.
+racks, sw = parse(sys.argv[2])
+print("four_rack (1 switch, round-robin over K4's 3 matchings, 2 cycles):")
+check("every rack hears every other rack exactly twice",
+      all(r["frm"] == {p: 2 for p in range(4) if p != k} for k, r in racks.items()),
+      str({k: v["frm"] for k, v in racks.items()}))
+check("no drops; reconfiguration starts at 90,190,...,590 us = 6", sw[0]["drop"] == 0 and sw[0]["reconf"] == 6, str(sw[0]))
+check("no schedule mismatches", all(r["mis"] == 0 for r in racks.values()))
+
+# 3) Opera-style offsets: 2 switches, switch 1 offset by 50 us (negative-time phase math).
+racks, sw = parse(sys.argv[3])
+print("four_rack_offset (2 staggered switches):")
+check("no schedule mismatches with offsets", all(r["mis"] == 0 and r["bad"] == 0 for r in racks.values()))
+check("no drops", all(s["drop"] == 0 for s in sw.values()), str(sw))
+check("every rack hears all 3 peers", all(set(r["frm"]) == {p for p in range(4) if p != k}
+                                          for k, r in racks.items()))
+if fails:
+    sys.exit(f"ROTORSIM FAIL: {fails}")
+PY
+
+echo "bad_asymmetric (invalid schedule must be rejected by both validators):"
+bad=configs/test/bad_asymmetric.sched
+# (a) Python side: rotortools.schedule.read_schedule, used by the SST config.
+if out="$(run $bad 100us 0)"; then echo "  [FAIL] Python config accepted it"; exit 1; fi
+grep -q "0->1 is not symmetric" <<<"$out" || { echo "  [FAIL] unexpected error: $out"; exit 1; }
+echo "  [ok] Python: $(grep -o 'switch 0 matching 0: 0->1 is not symmetric' <<<"$out")"
+# (b) C++ side: Schedule::load inside RotorSwitch, bypassing the Python reader.
+cfg="$(mktemp --suffix=.py)"
+printf 'import sst\nsw = sst.Component("s", "rotorsim.RotorSwitch")\nsw.addParams({"id": 0, "schedule_file": "%s"})\n' "$bad" > "$cfg"
+if out="$(sst --add-lib-path=sst/rotorsim/build "$cfg" 2>&1)"; then echo "  [FAIL] C++ accepted it"; exit 1; fi
+grep -q "matching is not symmetric" <<<"$out" || { echo "  [FAIL] unexpected error: $out"; exit 1; }
+echo "  [ok] C++: $(grep -o 'bad_asymmetric.sched:[0-9]*: matching is not symmetric: rack [0-9]* -> [0-9]* but not back' <<<"$out" | head -1)"
+echo "ROTORSIM OK"
