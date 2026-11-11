@@ -95,7 +95,7 @@ def build_trace(result: FluidResult, schedule: Schedule, description: str = "",
                     t["parts"] = _parts(rec["vec"])          # [original source, bytes]
                     t["via"] = r
                 elif rec["kind"] == "indirect":
-                    t["parts"] = _parts(rec["vec"])          # [final destination, bytes]
+                    t["parts"] = _parts(rec["vec"][:n_racks])  # [final dst, bytes]; rest = offsets
                     t["via"] = rec["to"]
                 st["transfers"].append(t)
                 if rec["kind"] != "indirect":

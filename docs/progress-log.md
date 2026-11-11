@@ -388,3 +388,37 @@ Format:
   - Screenshots were reviewed for layout.
 - **Follow-ups:** P2.2 (teaching scenarios with "what to watch for" notes) and P2.3 (docs
   with screenshots).
+
+## 2026-11-10 — P1.6 RotorNet replication experiments
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase1/1.6-rotornet-figures`
+- **Done:**
+  - Experiments (one directory per figure, `params.yaml` plus `run.py`, CSV and PNG output
+    under `results/rotornet/`):
+    - `fig8a`: 16 racks, 93 realizations × 25 densities;
+    - `fig9_fig11`: 256 racks, 12 × 36 densities; one sweep produces Figs 9 and 11;
+    - `fig8bc`: reuses the `fig9_fig11` runs.
+  - Supporting code:
+    - `rotortools.lp` computes the ideal packet switch (bipartite matching) and our RotorNet
+      LP bound; the authors' LP data isn't published.
+    - `topology.rotornet_crossover(256)` gives the authors' exact 256-rack matchings.
+    - RotorLB now records the per-slot two-hop buffer (Fig 11) and the fine-grained subflow
+      delivery time per `RotorLB_latency.m` (Fig 9).
+    - `rotortools.experiment` provides plot style (validated palette, legend below the
+      plot), parallel map, and `STOPROTOR_RESULTS_DIR`.
+    - `tests/experiments/run.sh` smoke-runs every experiment.
+  - `docs/results/rotornet.md` puts the paper's values next to ours.
+- **Evidence** (details in `docs/results/rotornet.md`):
+  - **Fig 8a:** RotorLB minimum 0.561 vs ≈ 0.57; endpoints 0.9375. RotorLB/LP is 0.946–1.0.
+    Our LP is 0.03–0.05 below the paper's LP at density 0.05–0.3 (#6).
+  - **Fig 9:** no subflow exceeds N_m + 1 = 9 slots at any density (worst = 9.000). The
+    average is 3.82 vs ≈ 3.65 (#7).
+  - **Fig 11:** worst-case peak 361 MB at density 0.02 (paper ≈ 350–400), falling linearly;
+    average 162 MB vs ≈ 160.
+  - **Fig 8b/c:** minimum 0.505 (the factor-of-two floor) near density 0.02, linear rise to
+    0.996.
+- **Resources:**
+  - Fig 8a takes 3.5 min with 4 workers.
+  - The 256-rack sweep took 82 min with 2 workers at ≤ 1.4 GB each. Godwin approved this
+    run, as required for runs over 10 min.
+- **Not done (optional stretch):** Fig 10 (flow-level FCT) and Fig 12 (responsiveness).
