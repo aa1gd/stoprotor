@@ -207,7 +207,9 @@ private:
     void rlbPushFront(RlbHost& h, bool nonlocal, int queue, const Run& r);
     void rlbPushBack(RlbHost& h, bool nonlocal, int queue, const Run& r);
     bool rlbWindowOk(const DataEvent* pkt, uint64_t tx_ps) const;
-    void rlbNack(DataEvent* pkt);
+    void rlbNack(DataEvent* pkt);     // dropped at the ToR (missed its circuit): back to the queue
+    void rlbRequeue(DataEvent* pkt);
+    void rlbPurgeStale(Port& p);     // host NIC: bulk that can no longer make its circuit
     void rlbDeliver(DataEvent* pkt);
     CircuitEnd circuit_end_;
     ToMaster   to_master_;
@@ -215,6 +217,7 @@ private:
     std::unordered_map<int64_t, CommitSet> commits_;
     int64_t next_commit_ = 0;
     uint64_t rlb_sent_ = 0, rlb_nacks_ = 0, rlb_dummies_ = 0, rlb_stored_ = 0;
+    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0; // packets queued at flow start / delivered to the final host
 
     struct RxFlow { uint64_t got = 0; };
     std::unordered_map<int64_t, RxFlow> rx_raw_;   // non-NDP (bulk, until RotorLB packet mode)
