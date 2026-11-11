@@ -109,6 +109,11 @@ Rack::setupPacketMode(SST::Params& params)
     cfg.slice_ps       = ps("slice", "0ns");
     cfg.n_slices       = params.find<int>("n_slices", 1);
     lowlat_cutoff_     = params.find<uint64_t>("lowlat_cutoff", 15'000'000);
+    cfg.ndp            = params.find<bool>("ndp", true);
+    cfg.cwnd_packets   = params.find<int>("ndp_cwnd", 20);
+    cfg.pull_rate      = params.find<double>("pull_rate", 1.0);
+    cfg.rto_ps         = ps("rto", "1ms");
+    cfg.seed           = params.find<uint32_t>("seed", 1);
     flow_file_         = params.find<std::string>("flow_file", "");
 
     timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
@@ -161,6 +166,7 @@ Rack::setup()
             engine_->addFlow(f);
         }
     }
+    if ( packet_mode_ ) engine_->start();
 }
 
 double
@@ -322,8 +328,8 @@ Rack::sendProbes(const CircuitEvent* ce, int uplink)
 void
 Rack::onData(DataEvent* de, int uplink)
 {
-    if ( packet_mode_ && de->kind == DataEvent::DATA && !de->route.empty() ) {
-        engine_->onUplinkArrival(de, uplink); // packet-mode data: forward or deliver to a host
+    if ( packet_mode_ && !de->route.empty() ) { // any routed packet: data, trimmed header, ACK/NACK/PULL
+        engine_->onUplinkArrival(de, uplink);
         return;
     }
     if ( de->dst_rack == id_ && de->kind == DataEvent::PROBE ) {

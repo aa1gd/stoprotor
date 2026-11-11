@@ -1,14 +1,23 @@
-// Packet-mode data path of one Rack (design: docs/design/rotorsim.md §7; PLAN 3.2).
+// Packet-mode data path of one Rack (design: docs/design/rotorsim.md §7; PLAN 3.2-3.3).
 //
-// Ports (store-and-forward, one packet in service, strict priority control > low-latency > bulk,
-// per-class byte limits, drop-tail):
-//   [0, H)        host NIC -> ToR           (rate host_rate)
+// Ports (store-and-forward, one packet in service):
+//   [0, H)        host NIC -> ToR           (rate host_rate; unbounded host memory)
 //   [H, 2H)       ToR -> host downlinks     (rate host_rate)
 //   [2H, 2H+U)    ToR uplink s -> rotor switch s (rate uplink_rate; + SST link latency)
-// Routing (Opera Sec 3.4, 4.1, 4.3): the source ToR picks the route for the packet's
-// destination rack from the table of the *current slice* (paths that avoid the switch
-// reconfiguring at the end of that slice) and writes it into the packet; every hop follows it
-// (source routing, like opera-sim's label-switched paths).
+// Each ToR port is an NDP "composite queue" (opera-sim compositequeue.cpp): a HIGH queue for
+// control packets and trimmed headers, a LOW queue for low-latency data, and a BULK queue
+// (lowest priority, Opera Sec 4.2). HIGH and LOW are served weighted round robin, 640 header
+// bytes per 1500 data bytes. A full data packet arriving at a full LOW queue trims either the
+// most recently queued data packet (probability 1/2, if not smaller) or itself to a 64 B
+// header, which joins HIGH.
+//
+// Routing (Opera Sec 3.4, 4.1, 4.3): the source ToR picks the route for the destination rack
+// from the table of the *current slice* and writes it into the packet; every hop follows it.
+//
+// Transport for low-latency flows: NDP (Opera Sec 4.2.1; Handley et al. SIGCOMM '17), ported
+// from opera-sim ndp.cpp: first window of `cwnd` packets, then one packet per pull; the receiver
+// ACKs data and NACKs trimmed headers through a per-host pull pacer (one pull per MTU time);
+// retransmissions on NACK first, plus a retransmission timeout (default 1 ms).
 #ifndef ROTORSIM_PACKETENGINE_H
 #define ROTORSIM_PACKETENGINE_H
 
@@ -20,6 +29,9 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
+#include <random>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,11 +46,21 @@ struct PacketConfig
     int      hosts_per_rack = 6;
     double   host_Bps       = 10e9 / 8;
     double   uplink_Bps     = 10e9 / 8;
-    int      mtu            = 1500;
-    double   queue_bytes[3] = { 12000, 12000, 1e18 }; // per class: control, low-latency, bulk (uplinks)
-    uint64_t host_prop_ps   = 0;                      // host <-> ToR propagation
-    uint64_t slice_ps       = 0;                      // Opera slice (epsilon + r)
+    int      mtu            = 1500;   // max NDP payload per packet (opera-sim data_packet_size)
+    int      header_bytes   = 64;     // NDP header / control packet size (opera-sim ACKSIZE)
+    double   queue_bytes[3] = { 12000, 12000, 1e18 }; // HIGH, LOW, BULK limits per ToR port
+    uint64_t host_prop_ps   = 0;
+    uint64_t slice_ps       = 0;
     int      n_slices       = 1;
+    // NDP
+    bool     ndp            = true;
+    int      cwnd_packets   = 20;     // first window (Opera run scripts: -cwnd 20)
+    double   pull_rate      = 1.0;    // fraction of line rate (Opera run scripts: -pullrate 1)
+    uint64_t rto_ps         = 1'000'000'000; // 1 ms (opera-sim NdpSrc::setMinRTO(1000 us))
+    uint64_t rto_scan_ps    = 100'000'000;   // how often to check for timeouts
+    double   wrr_high_bytes = 640;    // composite queue: header bytes per ...
+    double   wrr_low_bytes  = 1500;   // ... data bytes
+    uint32_t seed           = 1;
 };
 
 struct Flow
@@ -62,48 +84,96 @@ public:
 
     void loadRoutes(const std::string& path);
     void addFlow(const Flow& f);                    // f.src_host must belong to this rack
+    void start();                                   // arm the RTO scanner (call once, in setup)
     void onTimer(TimerEvent* ev);                   // takes ownership
     void onUplinkArrival(DataEvent* pkt, int uplink);
     void writeOutputs(const std::string& outdir) const;
     std::string summary() const;
 
 private:
+    enum Cls { HIGH = 0, LOW = 1, BULK = 2 };
     struct Port
     {
-        double                                Bps = 0;
+        double                                Bps  = 0;
         bool                                  busy = false;
+        bool                                  nic  = false;   // host NIC: unbounded, no trimming
         std::array<std::deque<DataEvent*>, 3> q;
         std::array<double, 3>                 qbytes { 0, 0, 0 };
         std::array<double, 3>                 cap { 0, 0, 0 };
-        std::array<uint64_t, 3>               drops { 0, 0, 0 };
+        double                                wrr = 0;        // composite-queue service counter
+        uint64_t                              trims = 0, header_drops = 0, bulk_drops = 0;
         double                                max_bytes = 0;
     };
     enum PortKind { HOST_NIC, DOWNLINK, UPLINK };
+
+    struct NdpSrc
+    {
+        Flow                               flow;
+        uint32_t                           pkt_payload = 0;  // min(flow bytes, mtu)
+        uint64_t                           next_new    = 0;  // byte offset of the next new packet
+        std::deque<uint64_t>               rtx;              // seqs to retransmit (NACK / RTO)
+        std::map<uint64_t, uint64_t>       unacked;          // seq -> last send time (ps)
+        uint64_t                           acked = 0;
+        bool                               done  = false;
+    };
+    struct NdpSink
+    {
+        uint64_t            flow_bytes = 0, start_ps = 0, got = 0;
+        uint32_t            pkt_payload = 0;
+        int                 src_host = -1, dst_host = -1;
+        std::set<uint64_t>  seen;
+        bool                done = false;
+    };
+    struct Pacer
+    {
+        uint64_t                last_pull_ps = 0;
+        bool                    armed = false;
+        std::deque<DataEvent*>  pulls;  // PULL packets waiting for their slot
+    };
 
     static int cls(const DataEvent* p);
     PortKind   kindOf(int port) const;
     int        localHost(int global_host) const { return global_host - cfg_.rack_id * cfg_.hosts_per_rack; }
     int        sliceAt(uint64_t t_ps) const;
+    uint64_t   txPs(double bytes, double Bps) const;
     void       enqueue(int port, DataEvent* pkt);
+    void       enqueueHigh(Port& p, DataEvent* pkt);
+    void       trim(DataEvent* pkt) const;
     void       startTx(int port);
     void       forward(DataEvent* pkt);
     void       deliver(DataEvent* pkt);
+    // NDP
+    DataEvent* newPacket(uint8_t kind, int src_host, int dst_host, uint64_t flow_id, uint64_t seq) const;
+    void       ndpSend(NdpSrc& s);                         // one packet: retransmission first
+    void       bounce(DataEvent* hdr);                     // return a trimmed header to its source
+    void       ndpSendData(NdpSrc& s, uint64_t seq);
+    void       ndpAtSource(DataEvent* pkt);
+    void       ndpAtSink(DataEvent* pkt);
+    void       pacerSend(DataEvent* ackOrNack);
+    void       pacerTick(int local_host);
+    void       rtoScan();
+    void       recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, unsigned hops);
 
     PacketConfig cfg_;
     SST::Output& out_;
     SendUplink   send_;
     Schedule     sched_;
     Now          now_;
+    std::mt19937 rng_;
     std::vector<Port> ports_;
-    std::unordered_map<int64_t, Flow> pending_; // flows waiting for their start time
-    // routes_[slice][dst rack] = sequence of uplinks (rotor switches)
-    std::vector<std::vector<std::vector<int32_t>>> routes_;
+    std::unordered_map<int64_t, Flow> pending_;
+    std::vector<std::vector<std::vector<int32_t>>> routes_;  // [slice][dst rack] -> uplinks
+    std::unordered_map<int64_t, NdpSrc>  srcs_;
+    std::unordered_map<int64_t, NdpSink> sinks_;
+    std::vector<Pacer> pacers_;
+    uint64_t pull_spacing_ps_ = 0;
 
     struct RxFlow { uint64_t got = 0; };
-    std::unordered_map<int64_t, RxFlow> rx_;
+    std::unordered_map<int64_t, RxFlow> rx_raw_;   // non-NDP (bulk, until RotorLB packet mode)
     std::vector<std::string> fct_lines_;
     uint64_t pkts_tx_ = 0, pkts_rx_ = 0, pkts_fwd_ = 0, misrouted_ = 0, no_route_ = 0;
-    uint64_t lat_min_ps_ = UINT64_MAX, lat_max_ps_ = 0;
+    uint64_t rtx_nack_ = 0, rtx_rto_ = 0, rto_events_ = 0, acks_ = 0, nacks_ = 0, pulls_ = 0;
+    uint64_t bounces_ = 0, bounce_rx_ = 0;
 };
 
 } // namespace rotorsim

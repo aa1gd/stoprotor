@@ -28,7 +28,8 @@ class PacketResult:
 
 def run_packet(schedule: Schedule, routes_dir: str | Path, flows: pd.DataFrame, slice_ns: int,
                n_slices: int, stop: str, hosts_per_rack: int = 6, link_rate_bps: float = 10e9,
-               queue_lowlat: float = 12000, workdir: str | Path | None = None,
+               queue_lowlat: float = 12000, queue_high: float = 12000, ndp: bool = True,
+               cwnd: int = 20, seed: int = 1, workdir: str | Path | None = None,
                timeout_s: float = 1800) -> PacketResult:
     build_library()
     work = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pkt_"))
@@ -40,7 +41,8 @@ def run_packet(schedule: Schedule, routes_dir: str | Path, flows: pd.DataFrame, 
     write_htsim(flows, work / "flows.htsim")
     opts = (f"--schedule {work / 'schedule.sched'} --routes-dir {routes_dir} --flows {work / 'flows.htsim'} "
             f"--slice-ns {slice_ns} --n-slices {n_slices} --stop {stop} --outdir {out} "
-            f"--hosts-per-rack {hosts_per_rack} --link-rate {link_rate_bps:.0f}b/s --queue-lowlat {queue_lowlat}")
+            f"--hosts-per-rack {hosts_per_rack} --link-rate {link_rate_bps:.0f}b/s --queue-lowlat {queue_lowlat} "
+            f"--queue-high {queue_high} --ndp {int(ndp)} --cwnd {cwnd} --seed {seed}")
     env = dict(os.environ, PYTHONPATH=f"{REPO / 'tools'}:{os.environ.get('PYTHONPATH', '')}")
     proc = subprocess.run(["sst", f"--add-lib-path={LIB_DIR}", str(CONFIG), f"--model-options={opts}"],
                           capture_output=True, text=True, timeout=timeout_s, env=env)

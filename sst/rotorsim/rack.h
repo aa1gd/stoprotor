@@ -60,6 +60,11 @@ public:
         { "routes_file", "Packet mode: this rack's 'rotorsim-routes 1' file", "" },
         { "flow_file", "Packet mode: htsim flow file '<src host> <dst host> <bytes> <start ns>'", "" },
         { "lowlat_cutoff", "Packet mode: flows smaller than this many bytes are low-latency (Opera: 15 MB)", "15000000" },
+        { "ndp", "Packet mode: NDP transport for low-latency flows (Opera Sec 4.2.1)", "1" },
+        { "ndp_cwnd", "Packet mode: NDP first window, in packets (Opera run scripts: 20)", "20" },
+        { "pull_rate", "Packet mode: NDP pull rate as a fraction of line rate (Opera: 1)", "1.0" },
+        { "rto", "Packet mode: NDP retransmission timeout (opera-sim: 1 ms)", "1ms" },
+        { "seed", "Packet mode: seed for the queue-trimming coin flips", "1" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
