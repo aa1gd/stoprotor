@@ -438,3 +438,14 @@ Format:
   0.33, 0.95, 1.0}; 3:1 Clos {2: 0.075, 4: 1.0}. SST: one 6.534 ms cycle of the imported Opera:
   every rack hears all 107 peers, 0 drops, 0 mismatches, 0.19 s. Cycle = 10.8 ms at 100 µs slices.
 - Finding: authors' file uses 60.5 µs slices, not the paper's 100 µs (deviation #10).
+
+## 2026-11-10 — P3.2 Packet mode
+- Done: `PacketEngine` (Rack `mode=packet`): host NIC / downlink / uplink ports with serialization,
+  strict priority, byte limits; per-slice source routing from per-rack route files (our BFS or the
+  authors' label-switched paths: identical across a slice's ε/δ/r subslices, avoiding switch
+  (k+1) mod u); htsim flow files in, opera-sim-format FCTs out; `configs/opera/packet.py`,
+  `rotortools.packet.run_packet`.
+- Evidence: single-packet latency = (hops + 2) x serialization + hops x 500 ns exactly (40 random
+  packets, 1–4 hops); BFS routes are valid shortest paths avoiding the reconfiguring switch; Poisson
+  Websearch over two cycles: 0 switch drops (no packet into a non-ACTIVE rotor), 0 misroutes, all
+  flows complete; the authors' imported routes run in SST with analytic latency.
