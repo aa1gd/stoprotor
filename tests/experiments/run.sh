@@ -15,7 +15,8 @@ tmp = pathlib.Path(os.environ["STOPROTOR_RESULTS_DIR"]) / "fig8bc_params.yaml"
 tmp.write_text(yaml.safe_dump(cfg))
 PY
 STOPROTOR_FIG8BC_PARAMS="$STOPROTOR_RESULTS_DIR/fig8bc_params.yaml" python3 experiments/rotornet/fig8bc/run.py > /dev/null
-for f in rotornet/fig8a/fig8a.png rotornet/fig9_fig11/fig9a.png rotornet/fig9_fig11/fig11b.png rotornet/fig8bc/fig8b.png; do
+echo "  opera fig4 (108 racks, ~10 s)";  python3 experiments/opera/fig4/run.py > /dev/null
+for f in opera/fig4/fig4.png rotornet/fig8a/fig8a.png rotornet/fig9_fig11/fig9a.png rotornet/fig9_fig11/fig11b.png rotornet/fig8bc/fig8b.png; do
   test -s "$STOPROTOR_RESULTS_DIR/$f" || { echo "EXPERIMENTS FAIL: missing $f"; exit 1; }
 done
 echo "EXPERIMENTS OK"
