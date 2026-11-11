@@ -28,4 +28,8 @@ echo "### viz: visualizer data layer (node --test, deterministic stepping, numbe
 node --test tests/viz/
 
 echo
+echo "### experiments: every experiment script in --quick mode (~15 s, temp output)"
+bash tests/experiments/run.sh
+
+echo
 echo "ALL TESTS PASSED"
