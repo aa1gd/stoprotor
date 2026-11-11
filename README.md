@@ -43,6 +43,10 @@ and use `scripts/dev.sh` from a WSL shell; bind mounts from `C:\` are slower.
 ```bash
 scripts/dev.sh viz            # Windows: .\scripts\dev.ps1 viz
 ```
+Then open http://localhost:8080.
+
+![rotorsim visualizer: 8-rack RotorNet with RotorLB, slot 2](docs/img/visualizer-rotornet.png)
+
 Pick a scenario from the dropdown, or "Open trace…" for any
 `rotorsim-trace` file (`python3 -m rotortools.trace ... -o my.trace.json`, see
 [`docs/trace-format.md`](docs/trace-format.md)). Keys: ←/→ step, space play, Home/End.
