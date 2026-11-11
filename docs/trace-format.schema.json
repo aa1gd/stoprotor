@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aa1gd/stoprotor/docs/trace-format.schema.json",
+  "title": "rotorsim-trace v1",
+  "description": "Slot-indexed replay of a rotorsim simulation for the step-through visualizer. See docs/trace-format.md.",
+  "type": "object",
+  "required": ["format", "version", "meta", "schedule", "steps"],
+  "properties": {
+    "format": { "const": "rotorsim-trace" },
+    "version": { "const": 1 },
+    "meta": {
+      "type": "object",
+      "required": ["network", "mode", "step", "n_racks", "n_switches", "slot_ns", "reconfig_ns",
+                   "link_rate_bps", "circuit_bytes", "bulk", "units"],
+      "properties": {
+        "network": { "enum": ["rotornet", "opera", "stoprotor"] },
+        "mode": { "enum": ["fluid", "packet"] },
+        "step": { "enum": ["slot", "slice"], "description": "What one step is: a RotorNet matching slot or an Opera topology slice." },
+        "description": { "type": "string" },
+        "generator": { "type": "string" },
+        "n_racks": { "type": "integer", "minimum": 2 },
+        "n_switches": { "type": "integer", "minimum": 1 },
+        "n_m": { "type": "integer", "minimum": 1 },
+        "cycles": { "type": "integer", "minimum": 1 },
+        "slot_ns": { "type": "integer", "minimum": 1 },
+        "reconfig_ns": { "type": "integer", "minimum": 0 },
+        "link_rate_bps": { "type": "number", "exclusiveMinimum": 0 },
+        "circuit_bytes": { "type": "number", "minimum": 0 },
+        "bulk": { "type": "string" },
+        "units": { "const": "bytes" }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "required": ["switches"],
+      "properties": {
+        "switches": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "dwell_ns", "reconfig_ns", "offset_ns", "matchings"],
+            "properties": {
+              "id": { "$ref": "#/$defs/index" },
+              "dwell_ns": { "type": "integer", "minimum": 1 },
+              "reconfig_ns": { "type": "integer", "minimum": 0 },
+              "offset_ns": { "type": "integer" },
+              "matchings": { "type": "array", "items": { "type": "array", "items": { "type": "integer", "minimum": -1 } } }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "demand": {
+      "description": "Optional initial rack-to-rack demand matrix [src][dst] (bytes).",
+      "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/matrix" } ]
+    },
+    "steps": {
+      "type": "array", "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "additionalProperties": false,
+
+  "$defs": {
+    "index": { "type": "integer", "minimum": 0 },
+    "bytes": { "type": "number", "minimum": 0 },
+    "vector": { "type": "array", "items": { "type": "number" } },
+    "matrix": { "type": "array", "items": { "$ref": "#/$defs/vector" } },
+    "parts": {
+      "type": "array",
+      "items": { "type": "array", "prefixItems": [ { "$ref": "#/$defs/index" }, { "$ref": "#/$defs/bytes" } ], "items": false, "minItems": 2 }
+    },
+    "step": {
+      "type": "object",
+      "required": ["index", "t_start_ns", "t_end_ns", "switches", "transfers", "queues", "delivered"],
+      "properties": {
+        "index": { "$ref": "#/$defs/index" },
+        "cycle": { "$ref": "#/$defs/index" },
+        "slot_in_cycle": { "$ref": "#/$defs/index" },
+        "t_start_ns": { "type": "integer", "minimum": 0 },
+        "t_active_end_ns": { "type": "integer", "minimum": 0 },
+        "t_end_ns": { "type": "integer", "minimum": 0 },
+        "switches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "state", "matching", "pairs"],
+            "properties": {
+              "id": { "$ref": "#/$defs/index" },
+              "state": { "enum": ["ACTIVE", "RECONFIGURING", "STOPPED"] },
+              "matching": { "$ref": "#/$defs/index" },
+              "pairs": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/index" }, "minItems": 2, "maxItems": 2 } }
+            },
+            "additionalProperties": false
+          }
+        },
+        "transfers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["switch", "from", "to", "kind", "bytes"],
+            "properties": {
+              "switch": { "$ref": "#/$defs/index" },
+              "from": { "$ref": "#/$defs/index" },
+              "to": { "$ref": "#/$defs/index" },
+              "kind": { "enum": ["direct", "second_hop", "indirect", "lowlat"] },
+              "bytes": { "$ref": "#/$defs/bytes" },
+              "via": { "$ref": "#/$defs/index" },
+              "parts": { "$ref": "#/$defs/parts" },
+              "path": { "type": "array", "items": { "$ref": "#/$defs/index" }, "description": "Reserved (Opera, packet mode): rack hops of a low-latency packet." }
+            },
+            "additionalProperties": false
+          }
+        },
+        "rlb": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "switch", "from", "to"],
+            "properties": {
+              "kind": { "enum": ["offer", "accept"] },
+              "switch": { "$ref": "#/$defs/index" },
+              "from": { "$ref": "#/$defs/index" },
+              "to": { "$ref": "#/$defs/index" },
+              "L": { "$ref": "#/$defs/vector" },
+              "capacity": { "type": "number" },
+              "alloc": { "$ref": "#/$defs/vector" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "drops": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["switch", "from"],
+            "properties": { "switch": { "$ref": "#/$defs/index" }, "from": { "$ref": "#/$defs/index" } },
+            "additionalProperties": false
+          }
+        },
+        "queues": {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "$ref": "#/$defs/snapshots" },
+            "end": { "$ref": "#/$defs/snapshots" }
+          },
+          "additionalProperties": false
+        },
+        "delivered": { "type": "array", "items": { "$ref": "#/$defs/bytes" } },
+        "throughput_active": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rack", "L", "N"],
+        "properties": {
+          "rack": { "$ref": "#/$defs/index" },
+          "L": { "$ref": "#/$defs/vector" },
+          "N": { "$ref": "#/$defs/matrix" },
+          "H": { "$ref": "#/$defs/matrix" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

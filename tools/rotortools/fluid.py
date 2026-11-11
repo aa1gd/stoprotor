@@ -46,6 +46,8 @@ class FluidResult:
     stdout: str
     delay: pd.Series | None = None  # RotorLB only: bytes by slots from first to second hop
     _n_m: int = 1
+    workdir: Path | None = None      # inputs + outputs (out/rack*.csv, out/*.jsonl if traced)
+    bulk: str = "direct"
 
     @property
     def circuit_bytes(self) -> float:
@@ -88,7 +90,8 @@ def build_library() -> None:
 
 def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, cycles: int,
               bulk: str = "direct", link_rate_bps: float = 10e9,
-              workdir: str | Path | None = None, timeout_s: float = 600) -> FluidResult:
+              workdir: str | Path | None = None, timeout_s: float = 600,
+              trace: bool = False) -> FluidResult:
     build_library()
     work = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="fluid_"))
     work.mkdir(parents=True, exist_ok=True)
@@ -106,11 +109,11 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
         demand_path = Path(demand)
     outdir = work / "out"
     outdir.mkdir(exist_ok=True)
-    for old in [*outdir.glob("rack*.csv"), *outdir.glob("rotorlb*.csv")]:
+    for old in [*outdir.glob("rack*.csv"), *outdir.glob("rotorlb*.csv"), *outdir.glob("*.jsonl")]:
         old.unlink()
 
     opts = (f"--schedule {sched_path} --demand {demand_path} --cycles {cycles} "
-            f"--outdir {outdir} --bulk {bulk} --link-rate {link_rate_bps:.0f}b/s")
+            f"--outdir {outdir} --bulk {bulk} --link-rate {link_rate_bps:.0f}b/s --trace {int(trace)}")
     env = dict(os.environ, PYTHONPATH=f"{REPO / 'tools'}:{os.environ.get('PYTHONPATH', '')}")
     proc = subprocess.run(["sst", f"--add-lib-path={LIB_DIR}", str(CONFIG), f"--model-options={opts}"],
                           capture_output=True, text=True, timeout=timeout_s, env=env)
@@ -134,4 +137,5 @@ def run_fluid(schedule: Schedule | str | Path, demand: np.ndarray | str | Path, 
         n_racks=sched.n_racks, n_switches=len(sched.switches), cycles=cycles,
         cycle_s=sw0.dwell_ns * len(sw0.matchings) * 1e-9,
         duty=(sw0.dwell_ns - sw0.reconfig_ns) / sw0.dwell_ns, link_rate_bps=link_rate_bps,
-        rx=rx, summary=summary, stdout=proc.stdout, delay=delay, _n_m=len(sw0.matchings))
+        rx=rx, summary=summary, stdout=proc.stdout, delay=delay, _n_m=len(sw0.matchings),
+        workdir=work, bulk=bulk)
