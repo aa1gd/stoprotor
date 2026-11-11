@@ -13,6 +13,10 @@ g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/rotorlbCore.cc \
 echo "integer fair shares for Opera packet-mode RotorLB:"
 g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/rlbInt.cc tests/rotorsim/unit/test_rlb_int.cc -o "$unit/test_rlb_int"
 "$unit/test_rlb_int" | sed 's/^/  /'
+echo "Opera packet-mode RotorLB master decisions:"
+g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/rlbInt.cc sst/rotorsim/rlbMaster.cc \
+    tests/rotorsim/unit/test_rlb_master.cc -o "$unit/test_rlb_master"
+"$unit/test_rlb_master" | sed 's/^/  /'
 run() { sst --add-lib-path=sst/rotorsim/build configs/test/rotor_smoke.py --model-options="$*" 2>&1; }
 
 python3 - "$(run configs/test/two_rack.sched 350us 1)" "$(run configs/test/four_rack.sched 600us 0)" \
