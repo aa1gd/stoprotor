@@ -87,6 +87,12 @@ public:
     uint16_t route_pos      = 0;
     uint64_t flow_bytes     = 0;
     uint64_t flow_start_ps  = 0;
+    // NDP (Opera Sec 4.2.1; opera-sim ndp.cpp): `seq` = byte offset of the packet's payload;
+    // `payload` = payload bytes it carries (also kept by a trimmed HEADER); ACK/NACK carry a pull
+    // when `pull` is set; PULLs are separate paced pull packets.
+    uint32_t payload        = 0;
+    uint8_t  pull           = 0;
+    uint8_t  bounced        = 0; // NDP return-to-sender: trimmed header on its way back to the source
 
     SST::Event* clone() override { return new DataEvent(*this); }
 
@@ -111,6 +117,9 @@ public:
         SST_SER(route_pos);
         SST_SER(flow_bytes);
         SST_SER(flow_start_ps);
+        SST_SER(payload);
+        SST_SER(pull);
+        SST_SER(bounced);
     }
     ImplementSerializable(rotorsim::DataEvent);
 };
@@ -119,7 +128,7 @@ public:
 class TimerEvent : public SST::Event
 {
 public:
-    enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3 };
+    enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3, PACER = 4, RTO_SCAN = 5 };
     TimerEvent() = default;
     TimerEvent(Kind kind, int port, DataEvent* pkt, int64_t flow = -1) :
         SST::Event(),

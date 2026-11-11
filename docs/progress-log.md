@@ -484,3 +484,20 @@ Format:
   packets, 1–4 hops); BFS routes are valid shortest paths avoiding the reconfiguring switch; Poisson
   Websearch over two cycles: 0 switch drops (no packet into a non-ACTIVE rotor), 0 misroutes, all
   flows complete; the authors' imported routes run in SST with analytic latency.
+
+## 2026-11-10 — P3.3 NDP
+- Done: NDP ported from opera-sim (D13): composite queues with trimming, NDP source/sink, per-host
+  pull pacer, return-to-sender (deviation #11), 1 ms RTO as a safety net.
+- Evidence: incast 20 and 60 senders x 100 KB into one host: all delivered, **0 RTO events**, 0 header
+  drops, last FCT within 2.5% of the receiver's line rate; isolated flows of 1–20 packets: FCT equals
+  the store-and-forward minimum exactly; a lone 3 MB flow runs within 5% of line rate.
+- Fallback decision (PLAN 3.3): not needed — NDP works.
+- All-to-all (PLAN acceptance): 24 racks, synchronized 50 KB flows between all hosts in different
+  racks. Every byte is delivered. With 48 KB header queues there are 0 header drops and 0 RTOs
+  (2208 flows). With the paper's 12 KB header queues, control packets are lost and the RTO
+  recovers them: 52 RTO events across 552 flows (deviation #12).
+- Fix found on the way: the RTO clock now starts at NIC departure. Before, 2 hosts per rack
+  produced 31,239 spurious RTO events and a 7.6 ms max FCT; now 308 RTO events and 4.8 ms.
+- **Decision (Godwin, 2026-11-11):** deviation #12 accepted, option (a). Experiments keep the
+  paper's 12 KB header queues, and the RTO recovers control packets lost in a synchronized
+  all-to-all. The zero-RTO all-to-all check uses 48 KB header queues.

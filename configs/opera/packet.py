@@ -24,6 +24,10 @@ p.add_argument("--hosts-per-rack", type=int, default=6)
 p.add_argument("--link-rate", default="10Gb/s")
 p.add_argument("--queue-lowlat", type=float, default=12000)
 p.add_argument("--lowlat-cutoff", type=int, default=15_000_000)
+p.add_argument("--queue-high", type=float, default=12000)
+p.add_argument("--ndp", type=int, default=1)
+p.add_argument("--cwnd", type=int, default=20)
+p.add_argument("--seed", type=int, default=1)
 a = p.parse_args(sys.argv[1:])
 
 sched = read_schedule(a.schedule)
@@ -40,6 +44,7 @@ for r in range(sched.n_racks):
         "link_rate": a.link_rate, "host_rate": a.link_rate, "hosts_per_rack": a.hosts_per_rack,
         "queue_bytes_lowlat": a.queue_lowlat, "slice": f"{a.slice_ns}ns", "n_slices": a.n_slices,
         "routes_file": f"{a.routes_dir}/rack{r}.routes", "flow_file": a.flows,
-        "lowlat_cutoff": a.lowlat_cutoff})
+        "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
+        "ndp_cwnd": a.cwnd, "seed": a.seed})
     for s, sw in enumerate(switches):
         sst.Link(f"r{r}_s{s}").connect((rack, f"uplink{s}", LINK_LATENCY), (sw, f"port{r}", LINK_LATENCY))
