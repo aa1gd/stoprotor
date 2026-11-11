@@ -719,4 +719,7 @@ Format:
   - Node: 104 pass, including a test that the schedule reproduces every traced step and H's
     never-direct and end-snapshot checks.
   - Headless-Chrome screenshots of E, F, G, and H.
-- Left: Godwin's sign-off.
+- Also: `docs/learn-rotornet-opera.md`, a guide to learning both papers with the visualizer,
+  ending in StopRotor planning questions.
+- Signed off by Godwin (2026-11-11): "i sign off on e-h." 4.2 ticked; Phase 4 is done.
+  Next: Phase 5 (expand the StopRotor outline and confirm it with both partners).
