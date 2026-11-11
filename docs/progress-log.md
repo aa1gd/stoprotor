@@ -465,3 +465,30 @@ Format:
   produced 31,239 spurious RTO events and a 7.6 ms max FCT; now 308 RTO events and 4.8 ms.
 - **Needs a human decision:** accept deviation #12, i.e. that the zero-RTO criterion holds with
   48 KB header queues, and with the 12 KB queues the RTO recovers lost control packets.
+
+## 2026-11-10 — P3.4 Bulk transport and flow classification
+- Author/session: Godwin (Claude Code).
+- Done: RotorLB bulk transport in packet mode, ported from opera-sim (D14, design note
+  `docs/design/opera-bulk.md`):
+  - integer fair shares (`rlbInt`) and the per-host phase 1/2 master (`rlbMaster`), both with
+    C++ unit tests;
+  - the `rotorsim.RlbMaster` component, generalized to any reconfiguration pattern (Opera offsets
+    or RotorNet's simultaneous reconfiguration);
+  - per-host local and nonlocal queues, commit slots, per-circuit deadlines, ToR NACKs and NIC
+    expiry (deviation #13);
+  - the 15 MB classifier (`lowlat_cutoff`) and application tagging (5th flow-file column);
+  - conservation counters.
+- Evidence (`tests/python/test_bulk.py`, 24-rack Opera, u = 6, 100 µs slices):
+  - **Lone bulk flow:** steady-state rate is 95% of the rate available to one host
+    (goodput × circuit duty × (N−1)/N). The end-to-end 100 MB FCT is 8.21 Gb/s, which includes
+    about 2 cycles of two-hop pipeline fill. At 108 racks the steady state is 97% of
+    goodput × duty (scratch run, 12 s, 1.2 GB).
+  - **Byte conservation:** holds mid-run and at the end. Two independent in-flight counts agree.
+  - **Bulk with low-latency background:** bulk FCT is within 15% of bulk alone, with fewer than
+    1% NACKs.
+  - **Two-hop vs one-hop:** a bulk permutation runs more than 5× the analytic one-hop rate.
+  - **Non-hybrid RotorNet mode** (authors' crossover16 matchings, 4 switches, 200 µs slots, every
+    flow bulk): a permutation completes with 0 switch drops and conservation holds.
+- Interpretation to review: PLAN's "lone 100 MB flow achieves at least 90% of line rate over its
+  direct slots" is tested as the steady-state rate against the rate RotorLB can use. A lone flow
+  sends almost everything two-hop: only 1 circuit in N is direct.

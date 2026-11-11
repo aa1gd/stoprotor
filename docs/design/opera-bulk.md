@@ -1,6 +1,6 @@
 # Opera bulk transport (RotorLB in packet mode): design for PLAN step 3.4
 
-Status: **design draft**. Written from a close reading of the authors' implementation
+Status: **implemented** in step 3.4 (§6 lists what changed during implementation). Written from a close reading of the authors' implementation
 (opera-sim `src/opera/rlb.cpp`, `rlbmodule.cpp`, commit `c098613`). There is one decision for
 reviewers (§5). It does not block anything else.
 
@@ -72,3 +72,22 @@ distributed, per-rack RotorLB from step 1.4 with offsets?**
 - **Distributed per-rack version.** Closer to the RotorNet paper's description, and reuses the
   step 1.4 code, which matches `RotorLB.m` to 7e-11. However, it is *not* what produced the
   Opera paper's numbers, so 3.5/3.6 differences would be harder to attribute.
+
+## 6. Implementation notes (step 3.4)
+
+- **Master timing is generic.** `rotorsim.RlbMaster` decides, at every `tick`, for each switch
+  whose new matching started within that tick. In Opera that is one switch per slice (k mod u).
+  In RotorNet mode (offset 0, `tick` = slot) it is all of them, and later switches see what
+  earlier ones committed. Usable circuit time is `dwell − reconfiguration` in both modes, which
+  for Opera equals opera-sim's `(u − 1)·slice + ε`.
+- **Stale bulk expires in the host NIC** (deviation #13). Commitments fill the whole NIC, so bulk
+  that falls behind low-latency traffic never catches up. Before this fix, a 1.2 ms burst of 1 MB
+  NDP flows set off a self-sustaining NACK storm: 177k NACKs, and bulk FCT 9.6 → 21 ms. Now a
+  bulk packet at the head of the NIC queue that can no longer reach its circuit goes straight
+  back to its RLB queue. Result: 10 NACKs, and bulk FCT 10.5 ms.
+- **Tagging:** an optional 5th flow-file column, `bulk` or `lowlat`, overrides the 15 MB
+  classifier (`write_htsim` writes it from a boolean `bulk` column). opera-sim's 4-column files
+  are unchanged.
+- **Accounting:** every Rack reports `rlb_in`, `rlb_rx`, `rlb_queued`, `rlb_committed` and
+  `rlb_expired`, plus the existing `rlb_sent`, `rlb_stored` and `rlb_nacks`. The conservation
+  test compares two independent counts of packets in flight.

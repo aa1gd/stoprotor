@@ -366,6 +366,8 @@ docs/papers/                 # the PDFs
   - FCT for single small flows matches the analytic minimum.
 
 ### ☐ 3.4 Bulk transport and flow classification
+*Status: implemented; PR open, stacked on 3.3 (awaiting the 3.3 sign-off).*
+
 - **Deliverables:**
   - RotorLB extended for offset reconfiguration (per-switch slots);
   - host-side holding of bulk data until the ToR polls during a direct slot;
