@@ -18,6 +18,7 @@ LINK_LATENCY = "250ns"  # rack<->switch; 500 ns ToR-to-ToR (Opera Sec 5)
 p = argparse.ArgumentParser()
 p.add_argument("--schedule", required=True)
 p.add_argument("--demand", required=True)
+p.add_argument("--stored", default="", help="optional initial two-hop state CSV: rack,src,dst,bytes")
 p.add_argument("--cycles", type=int, required=True)
 p.add_argument("--outdir", required=True)
 p.add_argument("--bulk", choices=sorted(BULK), default="direct")
@@ -46,7 +47,7 @@ for r in range(sched.n_racks):
                     "report_interval": f"{cycle_ns}ns", "outdir": a.outdir, "verbose": a.verbose,
                     "trace": a.trace})
     traffic = rack.setSubComponent("traffic", "rotorsim.DemandMatrixTraffic")
-    traffic.addParams({"demand_file": a.demand})
+    traffic.addParams({"demand_file": a.demand, "stored_file": a.stored})
     rack.setSubComponent("bulk", BULK[a.bulk])
     for s, sw in enumerate(switches):
         sst.Link(f"r{r}_s{s}").connect((rack, f"uplink{s}", LINK_LATENCY), (sw, f"port{r}", LINK_LATENCY))

@@ -3,6 +3,7 @@
 #include "rotorlbCore.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -33,11 +34,29 @@ DemandMatrixTraffic::DemandMatrixTraffic(SST::ComponentId_t id, SST::Params& par
     if ( row != n || static_cast<int>(row_.size()) != n )
         rack_->out().fatal(CALL_INFO, 1, "DemandMatrixTraffic: '%s' must be %d x %d (got %d rows, row %d has %zu)\n",
             path.c_str(), n, n, row, rack_->rackId(), row_.size());
+
+    const std::string stored = params.find<std::string>("stored_file", "");
+    if ( !stored.empty() ) {
+        std::ifstream sin(stored);
+        if ( !sin ) rack_->out().fatal(CALL_INFO, 1, "DemandMatrixTraffic: cannot open stored_file '%s'\n", stored.c_str());
+        while ( std::getline(sin, line) ) {
+            if ( line.empty() || !std::isdigit(static_cast<unsigned char>(line[0])) ) continue; // header/comments
+            std::replace(line.begin(), line.end(), ',', ' ');
+            std::istringstream ss(line);
+            int    r, s, d;
+            double b;
+            if ( !(ss >> r >> s >> d >> b) || s < 0 || s >= n || d < 0 || d >= n )
+                rack_->out().fatal(CALL_INFO, 1, "DemandMatrixTraffic: bad stored_file line '%s'\n", line.c_str());
+            if ( r == rack_->rackId() ) stored_.emplace_back(s, d, b);
+        }
+    }
 }
 
 void
 DemandMatrixTraffic::start()
 {
+    for ( auto [s, d, b] : stored_ )
+        rack_->enqueueStored(s, d, b);
     for ( int dst = 0; dst < static_cast<int>(row_.size()); dst++ )
         if ( dst != rack_->rackId() && row_[dst] > 0 ) rack_->enqueueLocal(dst, row_[dst]);
 }

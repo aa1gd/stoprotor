@@ -193,6 +193,13 @@ Rack::traceQueues(const char* type)
 }
 
 void
+Rack::enqueueStored(int src, int dst, double bytes)
+{
+    N_.at(src).at(dst) += bytes;
+    injected_ += bytes;
+}
+
+void
 Rack::send(int uplink, DataEvent* ev)
 {
     if ( !uplinks_.at(uplink) )
