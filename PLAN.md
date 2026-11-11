@@ -17,7 +17,7 @@
 
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
-| 0 | Infrastructure: container, SST, reference sim, tooling | 11/12 | ◐ 0.1–0.3 done |
+| 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ◐ 0.1–0.3, 0.5 done |
 | 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
@@ -68,6 +68,11 @@ These choices hold across phases. Changing one needs a note in `docs/decisions.m
    one directory per paper figure (Fig 1, 7, 8, 9, 10) and simulators for the 3:1 Clos and
    the u=7 expander. **Electrical baselines (folded Clos, expander) come from opera-sim
    runs.** We don't reimplement them in SST unless time allows.
+   For RotorNet, the authors' Matlab fluid model,
+   [`TritonNetworking/rotornet`](https://github.com/TritonNetworking/rotornet) (BSD-3, commit
+   `1ac89e5050181a080ce89e3a78adb3566cb42c58`), runs unmodified under GNU Octave in the
+   container. **Its `RotorLB.m` is the reference that our SST RotorLB must match** on
+   identical matchings and demands (steps 0.5, 1.4, 1.6).
 6. **Everything runs in a container.** That includes SST, opera-sim, Python analysis,
    tests, and the visualizer server, so the Fedora+Podman and Windows+Docker Desktop
    setups behave the same. No host-side Python is required. If any host-side Python is
@@ -181,7 +186,20 @@ docs/papers/                 # the PDFs
 - **Accept when:** `scripts/dev.sh test` runs pytest in the container and passes, and a
   test confirms that the sampled flow-size CDFs match the source CDFs (KS distance < 0.01).
 
-### ☐ 0.5 (Stretch) CI and a prebuilt image
+### ☑ 0.5 RotorNet reference model (authors' Matlab RotorLB under Octave)
+- **Deliverables:**
+  - The image adds GNU Octave and the authors' `rotornet` repo at its pinned commit.
+  - `tools/rotornet_ref/`, our Octave drivers. They call the authors' `RotorLB.m`
+    unmodified, using the authors' 16-rack "crossover" matchings. The authors' own
+    drivers need Matlab's Parallel Toolbox, which Octave doesn't have.
+  - `tests/rotornet_ref/run.sh`, which is part of `tests/run_all.sh`.
+- **Accept when:** their RotorLB runs on tiny 16-rack demands in the container, and:
+  - the matchings cover each pair once;
+  - uniform demand gives exactly the 0.9375 fill factor;
+  - permutation demand averages about 0.5 (the paper's worst case).
+- **Done:** all three hold. Runtime is under 1 s.
+
+### ☐ 0.6 (Stretch) CI and a prebuilt image
 - A GitHub Actions workflow that builds the image, runs the tests, and pushes the image
   to GHCR, so that the partner can `pull` instead of building SST.
 
@@ -199,7 +217,10 @@ docs/papers/                 # the PDFs
 ### ☐ 1.2 RotorNet matching and schedule generator
 - **Deliverables:** `rotortools.topology.rotornet(N_R, N_sw)`, which produces `N_R − 1`
   disjoint symmetric matchings (1-factorization, circle method) distributed over `N_sw`
-  switches, and computes the fill factor.
+  switches, and computes the fill factor. Also add `rotornet_crossover16()`, which
+  reproduces the authors' 16-rack matchings exactly
+  (`tools/rotornet_ref/rotornet_matchings16.m`), so that SST and the reference can run on
+  identical schedules.
 - **Accept when:** pytest verifies that the matchings are perfect, symmetric, and
   pairwise disjoint, and that their union covers every rack pair exactly once. The fill
   factor must be 0.9375 for (16, 4) and 255/256 for (256, 32).
@@ -219,7 +240,10 @@ docs/papers/                 # the PDFs
 - **Accept when:**
   - a unit test reproduces the **paper's Fig 5 worked example exactly**;
   - delivery time never exceeds `N_m + 1` slots in randomized runs (assert plus test);
-  - byte conservation holds (injected = delivered + queued).
+  - byte conservation holds (injected = delivered + queued);
+  - **SST RotorLB matches the authors' `RotorLB.m` (step 0.5) per cycle within 1%**.
+    Use the crossover-16 matchings and identical demand matrices: uniform, permutation,
+    and random binary matrices at several densities. Add this as a regression test.
 
 ### ☐ 1.5 Trace output for the visualizer
 - **Deliverables:** `docs/trace-format.md` (versioned JSON schema) and `trace=1` support
