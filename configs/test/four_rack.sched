@@ -1,0 +1,9 @@
+rotorsim-schedule 1
+# 4 racks, 1 rotor switch cycling the 3 matchings of a 1-factorization of K4 (RotorNet Fig 4a
+# with N_R=4): every rack pair is directly connected exactly once per 3-slot cycle.
+racks 4
+switches 1
+switch 0 dwell_ns 100000 reconfig_ns 10000 offset_ns 0 matchings 3
+1 0 3 2
+2 3 0 1
+3 2 1 0

@@ -25,3 +25,28 @@ Docker. Supersedes the `compose.yaml` mentioned in the original plan.
 All runs are single-machine, where SST's thread parallelism (`sst -n <threads>`) suffices. Dropping
 MPI keeps the image small and avoids `mpirun` inside containers. SST-elements (merlin etc.) is not
 needed by our own `rotorsim` library, so it is behind `BUILD_SST_ELEMENTS=1` to keep default builds fast.
+
+## D6 (2026-11-10) — Plain-text `rotorsim-schedule 1` file is the single source of truth for circuits
+Every RotorSwitch and Rack loads the same file (Python writes it, C++ parses it; both validate).
+This models the papers' "all ToRs know the global schedule" (Opera Sec 3.5). It also avoids a C++
+JSON dependency and keeps schedules diffable. Details are in `docs/design/rotorsim.md` §3.
+
+## D7 (2026-11-10) — Network-specific Rack behavior lives in SST SubComponent slots
+The slots are `traffic`, `bulk`, `lowlat`, and `transport`, added in the step that first needs
+each one. RotorNet, Opera, and StopRotor are chosen by which implementations the Python config
+loads into the slots, which satisfies decision 1 of PLAN.md without branching inside one class.
+
+## D8 (2026-11-10) — Fluid mode is slot-synchronous and mirrors `RotorLB.m`'s loop order
+One DataEvent carries a whole slot's bytes. Offer/accept follow the reference's phase order, and
+a rack waits for offers from all connected peers before allocating, so that per-cycle results
+can match the authors' model within 1% (PLAN 1.4). Within-slot timing is only modeled in
+packet mode.
+
+## D9 (2026-11-10) — Design review answers (Godwin), `docs/design/rotorsim.md` §12
+1. **A resumed StopRotor rotor carries on from where it stopped.** It finishes its dwell,
+   then takes its next matching, so its timeline shifts by the stop duration. This lets
+   several Opera switches reconfigure in the same slice, so Phase 5 routing must be computed
+   from the live rotor map rather than from static per-slice tables.
+2. **Hosts are modeled inside `Rack`**, as the proposal says; simpler is preferred.
+3. **The RotorNet visualizer steps one timeslot at a time.** Fluid mode's
+   one-event-per-slot granularity is sufficient.

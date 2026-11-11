@@ -18,7 +18,7 @@
 | Phase | What | Target date | Status |
 |------:|------|-------------|--------|
 | 0 | Infrastructure: container, SST, reference sims, tooling | 11/12 | ☑ (0.6 CI is optional) |
-| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ☐ |
+| 1 | RotorNet in SST and replication of the paper's results | 11/16 | ◐ 1.1 done |
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☐ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☐ |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☐ |
@@ -207,12 +207,15 @@ docs/papers/                 # the PDFs
 
 ## Phase 1 — RotorNet in SST
 
-### ☐ 1.1 Design note and element-library skeleton
+### ☑ 1.1 Design note and element-library skeleton
 - **Deliverables:** `docs/design/rotorsim.md`, covering components, ports, event types,
   parameters, the fluid and packet modes, time base, statistics, and trace output. Also
   `sst/rotorsim/` with `Rack` and `RotorSwitch` stubs that build and register.
 - **Accept when:** the design note is reviewed by a human (the PR is approved), and a
   2-rack, 1-switch SST config runs to completion.
+- **Status:** done. Godwin approved the design on 2026-11-10 (D9). The 2-rack, 1-switch run passes
+  (`tests/rotorsim/run.sh`), along with 4-rack, staggered-switch, and invalid-schedule
+  cases.
 
 ### ☐ 1.2 RotorNet matching and schedule generator
 - **Deliverables:** `rotortools.topology.rotornet(N_R, N_sw)`, which produces `N_R − 1`
@@ -436,11 +439,10 @@ docs/papers/                 # the PDFs
 > deliverables and acceptance format. Then confirm the expanded plan with both partners.
 
 **Open design questions to settle first** (record the answers in `docs/decisions.md`):
-- **Phase after a stop.** When a stopped rotor resumes, does it continue with its next
-  matching (shifting its phase relative to the others) or skip ahead to stay in phase?
-  Opera's offset schedule assumes exactly one switch reconfigures per slice. A phase
-  shift can make two switches reconfigure at the same time, which removes expander
-  guarantees.
+- ~~**Phase after a stop.**~~ **Decided (D9): a resumed rotor carries on from where it
+  stopped**, so its phase shifts. Because two switches may then reconfigure in the same
+  slice, routing must use the live rotor map, and the evaluation should measure how often
+  the "≥ u − 1 switches up" expander assumption is violated.
 - **Stop granularity.** Does one long flow stop the whole rotor (freezing all its
   `N_R/2` circuits)? This is the proposal's "many small rotors" argument.
 - **Control latency.** How long does it take for stop/resume and the global map to

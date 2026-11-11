@@ -1,0 +1,6 @@
+rotorsim-schedule 1
+# Deliberately invalid: rack 0 -> 1 but rack 1 -> 2 (used by tests/rotorsim/run.sh).
+racks 4
+switches 1
+switch 0 dwell_ns 100000 reconfig_ns 10000 offset_ns 0 matchings 1
+1 2 1 -1

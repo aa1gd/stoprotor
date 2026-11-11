@@ -1,0 +1,10 @@
+rotorsim-schedule 1
+# Opera-style staggering on 4 racks: 2 switches share the 3 matchings of K4 and reconfigure
+# at different times (switch 1 offset by half a dwell), so one switch is always up.
+racks 4
+switches 2
+switch 0 dwell_ns 100000 reconfig_ns 10000 offset_ns 0 matchings 2
+1 0 3 2
+2 3 0 1
+switch 1 dwell_ns 100000 reconfig_ns 10000 offset_ns 50000 matchings 1
+3 2 1 0

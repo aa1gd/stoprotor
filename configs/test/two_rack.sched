@@ -1,0 +1,7 @@
+rotorsim-schedule 1
+# PLAN 1.1 acceptance: 2 racks, 1 rotor switch with a single matching (0<->1).
+# 100 us dwell with 10 us reconfiguration => circuit up 90 us of every 100 us.
+racks 2
+switches 1
+switch 0 dwell_ns 100000 reconfig_ns 10000 offset_ns 0 matchings 1
+1 0
