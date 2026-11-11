@@ -5,6 +5,7 @@ Normally invoked through rotortools.packet.run_packet(). Model options:
   --outdir OUT [--hosts-per-rack 6] [--link-rate 10Gb/s] [--queue-lowlat 12000]
 """
 import argparse
+import os
 import sys
 
 import sst
@@ -28,15 +29,29 @@ p.add_argument("--queue-high", type=float, default=12000)
 p.add_argument("--ndp", type=int, default=1)
 p.add_argument("--cwnd", type=int, default=20)
 p.add_argument("--seed", type=int, default=1)
+p.add_argument("--rlb", type=int, default=0, help="1 = bulk flows use RotorLB via an RlbMaster")
+p.add_argument("--rlb-epsilon-ns", type=float, default=None, help="epsilon for the commit slot (default slice - r)")
+p.add_argument("--rlb-F", type=float, default=1.0, help="opera-sim RlbModule::_F")
 a = p.parse_args(sys.argv[1:])
 
 sched = read_schedule(a.schedule)
+u = len(sched.switches)
+r_ns = sched.switches[0].reconfig_ns
+eps_ns = a.rlb_epsilon_ns if a.rlb_epsilon_ns is not None else a.slice_ns - r_ns
+rlb_slot_ns = (u - 1) * a.slice_ns + eps_ns
+rate_Bps = float(a.link_rate.replace("Gb/s", "")) * 1e9 / 8 if a.link_rate.endswith("Gb/s") else float(a.link_rate.rstrip("b/s")) / 8
+max_pkts = int((a.rlb_F / u) * (rate_Bps / 1500) * rlb_slot_ns * 1e-9)  # opera-sim RlbModule::_max_pkts
 sst.setProgramOption("stop-at", a.stop)
 switches = []
 for s in range(len(sched.switches)):
     sw = sst.Component(f"switch{s}", "rotorsim.RotorSwitch")
-    sw.addParams({"id": s, "schedule_file": a.schedule})
+    sw.addParams({"id": s, "schedule_file": a.schedule,
+                  "verbose": int(os.environ.get("ROTORSIM_SW_VERBOSE", "0"))})  # debug: log drops
     switches.append(sw)
+master = None
+if a.rlb:
+    master = sst.Component("rlbmaster", "rotorsim.RlbMaster")
+    master.addParams({"schedule_file": a.schedule, "hosts_per_rack": a.hosts_per_rack, "max_pkts": max_pkts, "seed": a.seed})
 for r in range(sched.n_racks):
     rack = sst.Component(f"rack{r}", "rotorsim.Rack")
     rack.addParams({
@@ -45,6 +60,9 @@ for r in range(sched.n_racks):
         "queue_bytes_lowlat": a.queue_lowlat, "slice": f"{a.slice_ns}ns", "n_slices": a.n_slices,
         "routes_file": f"{a.routes_dir}/rack{r}.routes", "flow_file": a.flows,
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
-        "ndp_cwnd": a.cwnd, "seed": a.seed})
+        "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
+        "rlb_max_pkts": max_pkts})
+    if master is not None:
+        sst.Link(f"r{r}_rlb").connect((rack, "rlb", "1ns"), (master, f"rack{r}", "1ns"))
     for s, sw in enumerate(switches):
         sst.Link(f"r{r}_s{s}").connect((rack, f"uplink{s}", LINK_LATENCY), (sw, f"port{r}", LINK_LATENCY))

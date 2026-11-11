@@ -114,6 +114,9 @@ Rack::setupPacketMode(SST::Params& params)
     cfg.pull_rate      = params.find<double>("pull_rate", 1.0);
     cfg.rto_ps         = ps("rto", "1ms");
     cfg.seed           = params.find<uint32_t>("seed", 1);
+    cfg.rlb_slot_ps    = ps("rlb_slot", "0ns");
+    cfg.uplink_latency_ps = ps("uplink_latency", "250ns");
+    cfg.rlb_max_pkts   = params.find<int>("rlb_max_pkts", 0);
     flow_file_         = params.find<std::string>("flow_file", "");
 
     timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
@@ -126,6 +129,15 @@ Rack::setupPacketMode(SST::Params& params)
         },
         [this](TimerEvent* ev, uint64_t delay_ps) { timer_->send(delay_ps, ev); },
         [this]() { return nowPs(); });
+    if ( isPortConnected("rlb") ) { // Opera bulk transport via the RotorLB master
+        rlb_link_ = configureLink("rlb", getTimeConverter("1ps"), new SST::Event::Handler<Rack, &Rack::handleRlb>(this));
+        engine_->enableRlb(
+            [this](int s) {
+                Phase p = schedule_.phaseAt(s, nowPs());
+                return p.state == CircuitState::ACTIVE ? p.end_ps : uint64_t(0);
+            },
+            [this](DataEvent* rep) { rlb_link_->send(rep); });
+    }
     const std::string routes = params.find<std::string>("routes_file", "");
     if ( !routes.empty() ) {
         try {
@@ -135,6 +147,12 @@ Rack::setupPacketMode(SST::Params& params)
             getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s\n", id_, e.what());
         }
     }
+}
+
+void
+Rack::handleRlb(SST::Event* ev)
+{
+    engine_->onCommit(static_cast<DataEvent*>(ev));
 }
 
 void

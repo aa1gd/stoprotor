@@ -61,7 +61,9 @@ class DataEvent : public SST::Event
 public:
     // RLB_INDIRECT: first hop of two-hop traffic; vec[final dst] = bytes.
     // DATA with non-empty vec: second-hop delivery; vec[original src] = bytes.
-    enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT, RLB_INDIRECT };
+    // RLB_REPORT / RLB_COMMIT: rack <-> RlbMaster control messages (Opera packet-mode RotorLB).
+    enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT, RLB_INDIRECT,
+                          RLB_REPORT, RLB_COMMIT };
     enum TClass : uint8_t { LOWLAT = 0, BULK = 1 };
 
     DataEvent() = default;
@@ -93,6 +95,9 @@ public:
     uint32_t payload        = 0;
     uint8_t  pull           = 0;
     uint8_t  bounced        = 0; // NDP return-to-sender: trimmed header on its way back to the source
+    int32_t  final_host     = -1; // Opera bulk (RotorLB): final destination; dst_host = this hop's host
+    int32_t  orig_src_host  = -1; // Opera bulk: original source host (for FCT records)
+    uint64_t deadline_ps    = 0;  // Opera bulk: end of the circuit this packet was committed to
 
     SST::Event* clone() override { return new DataEvent(*this); }
 
@@ -120,6 +125,9 @@ public:
         SST_SER(payload);
         SST_SER(pull);
         SST_SER(bounced);
+        SST_SER(final_host);
+        SST_SER(orig_src_host);
+        SST_SER(deadline_ps);
     }
     ImplementSerializable(rotorsim::DataEvent);
 };
@@ -128,7 +136,8 @@ public:
 class TimerEvent : public SST::Event
 {
 public:
-    enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3, PACER = 4, RTO_SCAN = 5 };
+    enum Kind : uint8_t { PORT_FREE = 0, AT_TOR = 1, AT_HOST = 2, FLOW_START = 3, PACER = 4, RTO_SCAN = 5,
+                          RLB_SLICE = 6, RLB_SEND = 7 };
     TimerEvent() = default;
     TimerEvent(Kind kind, int port, DataEvent* pkt, int64_t flow = -1) :
         SST::Event(),
