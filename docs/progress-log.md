@@ -104,3 +104,39 @@ Format:
   - Python port of the Matlab plotting, moved to 3.6 (pending approval).
   - Optionally ask the authors for the 5-path topology file.
   - Next step: P0.4.
+
+## 2026-11-10 — P0.5 RotorNet reference model (authors' Matlab RotorLB under Octave)
+- **Author/session:** Godwin (Claude Code)
+- **PR:** see branch `phase0/0.5-rotornet-ref`
+- **Why:** this step was added at Godwin's request, so that we have the authors' original
+  RotorLB to implement in SST and compare against.
+- **Done:**
+  - The image adds GNU Octave 8.4 and `TritonNetworking/rotornet` at `1ac89e5`.
+  - `tools/rotornet_ref/rotornet_matchings16.m` holds the authors' 16-rack crossover
+    matchings, copied with attribution.
+  - `tools/rotornet_ref/run_rotorlb16.m` runs their unmodified `RotorLB.m` on any 16×16
+    demand CSV and writes the throughput for each cycle.
+  - `tests/rotornet_ref/run.sh` is part of `run_all.sh`.
+- **Evidence:**
+  - Matchings: per-slot degrees are 4, 4, 4, 3; all 240 ordered pairs are covered exactly
+    once; and the matchings are symmetric.
+  - Uniform demand gives 0.9375 in every cycle.
+  - Permutation demand gives per-cycle values of 0.40, 0.45, 0.52, 0.58, 0.50, 0.42, with
+    a steady-state mean of 0.494.
+  - Each run takes about 0.4 s.
+- **Findings:**
+  - The repo has **no saved .mat results**, so the figures must be regenerated. Fig 8a's
+    LP-bound data isn't included either, so we compute the LP ourselves in step 1.6.
+  - The authors' drivers use `parpool`/`parfor`, so we wrote our own drivers.
+  - RotorLB throughput under permutation **oscillates from cycle to cycle**. Our SST
+    version should reproduce this per-cycle behavior, not just the mean.
+  - Octave adds about 740 MB, so the image is now 2.05 GB. The rebuild took 9.5 min,
+    mostly apt downloads.
+- **Plan changes (approved by Godwin):**
+  - Added this step as 0.5 and renumbered CI to 0.6.
+  - Steps 1.2 and 1.4 now require identical-schedule comparison against the reference.
+  - The Matlab plotting port moved from 0.3 to 3.6.
+- **Follow-ups:**
+  - P0.4 (Python tooling) is next.
+  - The other figures' models (Fig 9 delivery time, Fig 11 buffering, Fig 12
+    responsiveness) are at `/opt/rotornet/Figure*/` for use in step 1.6.

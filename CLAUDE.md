@@ -131,3 +131,13 @@ pinned to commit `c09861386c21b5f53cfa80e5dacbbe02483d4918` and built in the con
 - **Uses:** (a) the electrical baselines (3:1 Clos, u = 7 expander), (b) cross-validating
   our SST Opera, and (c) the workload CDFs and the 108-rack topology file.
 - **Don't vendor its source into this repo.** The Dockerfile clones it.
+
+The authors' RotorNet Matlab model,
+[TritonNetworking/rotornet](https://github.com/TritonNetworking/rotornet) (BSD-3, commit
+`1ac89e5`), is in the container at `/opt/rotornet`, with one directory per paper figure
+(7–12). It runs under GNU Octave (`octave-cli`).
+- **Its `RotorLB.m` is the reference for our SST RotorLB.** Compare the two on identical
+  matchings and demands with `tools/rotornet_ref/run_rotorlb16.m`.
+- **Don't run the authors' `Main_*.m` drivers directly.** They need Matlab's Parallel
+  Toolbox. Write small Octave drivers in `tools/rotornet_ref/` that call their model
+  functions instead.
