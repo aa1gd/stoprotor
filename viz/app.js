@@ -8,6 +8,7 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const COLOR = { direct: "#2a78d6", second_hop: "#eb6834", indirect: "#1baf7a",
                 lowlat: "#2b2b29", header: "#2b2b29", ctrl: "#8a8a86" };
 const KIND_DASH = { header: "5 4", ctrl: "2 3" };
+const ARROW_LEN = 11;            // arrowhead length and width in px (fixed, independent of line width)
 const CRITICAL = "#d03b3b";   // dataviz status 'critical': always with an icon and a label
 const GOOD = "#0ca30c";       // dataviz status 'good'
 const PATH = "#6250d6";      // Opera path tool (categorical slot 7: unused by transfer kinds)
@@ -51,6 +52,14 @@ const hideTip = () => { tip.hidden = true; };
 function hover(node, htmlFn) {
   node.addEventListener("mousemove", (e) => showTip(e, htmlFn()));
   node.addEventListener("mouseleave", hideTip);
+}
+
+/** A filled arrowhead whose base sits at the end of the line, so the line never shows through
+ *  its tip; the line is drawn ARROW_LEN short of the target to leave room for it. */
+function arrowMarker(defs, id, fill) {
+  const mk = el("marker", { id, viewBox: "0 0 10 10", refX: "0.5", refY: "5", markerWidth: ARROW_LEN,
+    markerHeight: ARROW_LEN, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M0,0 L10,5 L0,10 z", fill }, mk);
 }
 
 function legend(container, items) {
@@ -381,9 +390,7 @@ function renderNetwork(v) {
   const cut = (r) => conn && conn.lowlat.island[r] !== conn.lowlat.island[state.rack];   // no path from source
   const defs = el("defs", {}, svg);
   for (const k of M.kindsFor(state.trace)) {
-    const mk = el("marker", { id: `arrow-${k}`, viewBox: "0 0 10 10", refX: "8.5", refY: "5",
-      markerWidth: "9", markerHeight: "9", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
-    el("path", { d: "M0,0 L10,5 L0,10 z", fill: COLOR[k] }, mk);
+    arrowMarker(defs, `arrow-${k}`, COLOR[k]);
   }
   // circuits
   const gC = el("g", {}, svg);
@@ -403,14 +410,13 @@ function renderNetwork(v) {
   // Opera path tool: the low-latency path from the selected rack to the destination rack
   if (path) {
     const gP = el("g", {}, svg);
-    const mk = el("marker", { id: "arrow-path", viewBox: "0 0 10 10", refX: "8.5", refY: "5",
-      markerWidth: "10", markerHeight: "10", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
-    el("path", { d: "M0,0 L10,5 L0,10 z", fill: PATH }, mk);
+    arrowMarker(defs, "arrow-path", PATH);
     path.hops.forEach((s, i) => {
       const [ax, ay] = rackPos(path.racks[i], n), [bx, by] = rackPos(path.racks[i + 1], n);
       const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
-      const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3), ex = bx - ux * (nodeR + 5), ey = by - uy * (nodeR + 5);
-      el("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: "path-seg", "stroke-width": 4, "marker-end": "url(#arrow-path)",
+      const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3);
+      const ex = bx - ux * (nodeR + 4 + ARROW_LEN), ey = by - uy * (nodeR + 4 + ARROW_LEN);   // the head ends at the node
+      el("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: "path-seg", "stroke-width": 2.5, "marker-end": "url(#arrow-path)",
                    ...(path.later && path.later[i] ? { "stroke-dasharray": "7 6" } : {}) }, gP);
       const mx = (sx + ex) / 2, my = (sy + ey) / 2;
       const text = path.labels ? path.labels[i] : `${i + 1}: S${s}`;
@@ -432,10 +438,11 @@ function renderNetwork(v) {
     const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;   // left normal of a->b
     const bend = 26 + 18 * kinds.indexOf(t.kind);
     const sx = ax + ux * (nodeR + 3), sy = ay + uy * (nodeR + 3);
-    const ex = bx - ux * (nodeR + 5), ey = by - uy * (nodeR + 5);
+    const ex = bx - ux * (nodeR + 4 + ARROW_LEN), ey = by - uy * (nodeR + 4 + ARROW_LEN);   // the head ends at the node
     const cx = (sx + ex) / 2 + nx * bend, cy = (sy + ey) / 2 + ny * bend;
     const d = `M${sx},${sy} Q${cx},${cy} ${ex},${ey}`;
-    const w = t.kind === "ctrl" ? 1.5 : Math.max(1.5, Math.min(9, 1.5 + 5 * M.cs(t.bytes, cb)));
+    // thin enough that the arrowhead (12 px wide) always reads clearly wider than the line
+    const w = t.kind === "ctrl" ? 1 : Math.max(1.25, Math.min(4, 1.25 + 2.75 * M.cs(t.bytes, cb)));
     const nack = t.kind === "ctrl" && t.nacks > 0;
     el("path", { d, class: "transfer", stroke: nack ? CRITICAL : COLOR[t.kind], "stroke-width": w,
                  "marker-end": `url(#arrow-${t.kind})`, opacity: 0.9,
