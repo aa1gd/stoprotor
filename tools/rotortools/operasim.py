@@ -69,3 +69,42 @@ def run(network: str, flows: pd.DataFrame, simtime_s: float, timeout_s: float = 
         raise RuntimeError(f"opera-sim {network} failed ({proc.returncode}):\n{proc.stderr[-3000:]}")
     m = re.search(r"Maximum resident set size \(kbytes\): (\d+)", proc.stderr)
     return OperaSimResult(parse_fct(proc.stdout), wall, int(m[1]) / 1024 if m else None, proc.stdout)
+
+
+# --------------------------------------------------------------------------- published results
+COMMIT = "c09861386c21b5f53cfa80e5dacbbe02483d4918"
+REPO_URL = "https://github.com/TritonNetworking/opera-sim"
+
+
+def published_dir() -> Path:
+    from rotortools.fluid import REPO
+    return REPO / ".cache" / "opera-sim-fig7"   # gitignored; shared with tests/opera_sim/check_published.sh
+
+
+def published(*relpaths: str) -> list[Path]:
+    """Paths to files of the authors' published runs (flow files, FCT/Util outputs) at the pinned
+    commit, fetching any that are missing with a sparse, blob-less git checkout (~240 MB for all
+    of Figs 7-9)."""
+    base = published_dir()
+    missing = [r for r in relpaths if not (base / r).exists()]
+    if missing:
+        if not (base / ".git").exists():
+            base.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", REPO_URL, str(base)], check=True)
+            subprocess.run(["git", "-C", str(base), "sparse-checkout", "set", "--no-cone"] + [f"/{r}" for r in missing], check=True)
+        else:
+            subprocess.run(["git", "-C", str(base), "sparse-checkout", "add"] + [f"/{r}" for r in missing], check=True)
+        subprocess.run(["git", "-C", str(base), "checkout", "--quiet", COMMIT], check=True)
+    return [base / r for r in relpaths]
+
+
+def parse_util(stdout: str) -> pd.DataFrame:
+    """'Util <fraction> <time_ms>' lines (opera-sim UtilMonitor: bytes on all ToR->host links per
+    period / (hosts x link rate x period))."""
+    rows = [line.split()[1:3] for line in stdout.splitlines() if line.startswith("Util ")]
+    return pd.DataFrame(rows, columns=["util", "t_ms"]).astype(float)
+
+
+def read_output(path: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    text = Path(path).read_text()
+    return parse_fct(text), parse_util(text)
