@@ -15,7 +15,7 @@ LINK_LATENCY = "250ns"  # rack<->switch; 500 ns ToR-to-ToR (Opera Sec 5)
 
 p = argparse.ArgumentParser()
 p.add_argument("--schedule", required=True)
-p.add_argument("--routes-dir", required=True)
+p.add_argument("--routes-dir", default="", help="per-rack route files (low-latency traffic); '' = none")
 p.add_argument("--flows", required=True)
 p.add_argument("--slice-ns", type=int, required=True)
 p.add_argument("--n-slices", type=int, required=True)
@@ -30,15 +30,18 @@ p.add_argument("--ndp", type=int, default=1)
 p.add_argument("--cwnd", type=int, default=20)
 p.add_argument("--seed", type=int, default=1)
 p.add_argument("--rlb", type=int, default=0, help="1 = bulk flows use RotorLB via an RlbMaster")
-p.add_argument("--rlb-epsilon-ns", type=float, default=None, help="epsilon for the commit slot (default slice - r)")
+p.add_argument("--rlb-epsilon-ns", type=float, default=None,
+               help="Opera: epsilon of the circuit's last slice (default slice - r, i.e. the usable circuit time)")
 p.add_argument("--rlb-F", type=float, default=1.0, help="opera-sim RlbModule::_F")
 a = p.parse_args(sys.argv[1:])
 
 sched = read_schedule(a.schedule)
 u = len(sched.switches)
 r_ns = sched.switches[0].reconfig_ns
-eps_ns = a.rlb_epsilon_ns if a.rlb_epsilon_ns is not None else a.slice_ns - r_ns
-rlb_slot_ns = (u - 1) * a.slice_ns + eps_ns
+dwell_ns = sched.switches[0].dwell_ns
+# Usable circuit time = dwell - reconfiguration. Opera: (u - 1) * slice + epsilon (opera-sim
+# RlbModule _slot_time); RotorNet (dwell = one slot): the slot's active time.
+rlb_slot_ns = dwell_ns - r_ns if a.rlb_epsilon_ns is None else dwell_ns - a.slice_ns + a.rlb_epsilon_ns
 rate_Bps = float(a.link_rate.replace("Gb/s", "")) * 1e9 / 8 if a.link_rate.endswith("Gb/s") else float(a.link_rate.rstrip("b/s")) / 8
 max_pkts = int((a.rlb_F / u) * (rate_Bps / 1500) * rlb_slot_ns * 1e-9)  # opera-sim RlbModule::_max_pkts
 sst.setProgramOption("stop-at", a.stop)
@@ -51,14 +54,15 @@ for s in range(len(sched.switches)):
 master = None
 if a.rlb:
     master = sst.Component("rlbmaster", "rotorsim.RlbMaster")
-    master.addParams({"schedule_file": a.schedule, "hosts_per_rack": a.hosts_per_rack, "max_pkts": max_pkts, "seed": a.seed})
+    master.addParams({"schedule_file": a.schedule, "hosts_per_rack": a.hosts_per_rack, "max_pkts": max_pkts, "seed": a.seed,
+                      "tick": f"{a.slice_ns}ns"})
 for r in range(sched.n_racks):
     rack = sst.Component(f"rack{r}", "rotorsim.Rack")
     rack.addParams({
         "id": r, "schedule_file": a.schedule, "mode": "packet", "outdir": a.outdir,
         "link_rate": a.link_rate, "host_rate": a.link_rate, "hosts_per_rack": a.hosts_per_rack,
         "queue_bytes_lowlat": a.queue_lowlat, "slice": f"{a.slice_ns}ns", "n_slices": a.n_slices,
-        "routes_file": f"{a.routes_dir}/rack{r}.routes", "flow_file": a.flows,
+        "routes_file": f"{a.routes_dir}/rack{r}.routes" if a.routes_dir else "", "flow_file": a.flows,
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
         "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
         "rlb_max_pkts": max_pkts})

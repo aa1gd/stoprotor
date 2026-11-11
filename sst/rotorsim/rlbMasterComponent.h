@@ -31,7 +31,9 @@ public:
         { "schedule_file", "Path to the 'rotorsim-schedule 1' file", "" },
         { "hosts_per_rack", "Hosts per rack", "6" },
         { "max_pkts", "Packets per host per circuit: (F/u) x goodput x usable circuit time", "0" },
-        { "seed", "Seed for the fair-share tie breaking", "1" })
+        { "seed", "Seed for the fair-share tie breaking", "1" },
+        { "tick", "Decision period = the Racks' 'slice' (Opera: one slice; RotorNet: one slot). "
+                  "Default: switch 0's dwell / number of switches (Opera)", "" })
 
     SST_ELI_DOCUMENT_PORTS({ "rack%(racks)d", "Control link to Rack <n> (Rack port 'rlb')", { "rotorsim.DataEvent" } })
 
@@ -41,10 +43,11 @@ public:
 private:
     void handle(SST::Event* ev, int rack);
     void decide();
+    void decideSwitch(int s, uint64_t now);
 
     Schedule schedule_;
     int      hpr_ = 6, n_racks_ = 0, H_ = 0;
-    uint64_t slice_ps_ = 0;
+    uint64_t tick_ps_ = 0;
     std::unique_ptr<rlb::RlbMasterCore> core_;
     std::vector<SST::Link*>             links_;
     std::vector<rlb::HostQueues>        queues_;
