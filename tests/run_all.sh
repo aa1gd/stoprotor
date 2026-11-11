@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+echo "### python: pytest (rotortools)"
+python3 -m pytest -q tests/python
+
+echo
 echo "### smoke: container + SST custom element"
 bash tests/smoke/run.sh
 
