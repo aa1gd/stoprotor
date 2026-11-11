@@ -105,6 +105,19 @@ export function rlbFor(view, rack) {
 /** Transfers that start or end at `rack`. */
 export const transfersFor = (view, rack) => view.transfers.filter((t) => t.from === rack || t.to === rack);
 
+/** Axis ticks at 1/2/2.5/5 x 10^k steps covering [0, max]; labels exact to the step. */
+export function niceTicks(max, target = 4) {
+  if (!(max > 0)) return { step: 1, top: 1, ticks: [0, 1], decimals: 0 };
+  const raw = max / target;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw * (1 - 1e-9));
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const ticks = [];
+  for (let v = 0; v <= top + step * 1e-9; v += step) ticks.push(Number(v.toPrecision(12)));
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step / mag === 2.5 ? 1 : 0));
+  return { step, top, ticks, decimals };
+}
+
 // ---- formatting --------------------------------------------------------------------------
 export function fmtBytes(b) {
   const a = Math.abs(b);
