@@ -736,3 +736,17 @@ Format:
     tip is never covered by the line.
 - Evidence: node 104 pass; headless-Chrome screenshots of RotorNet 3 and Opera D.
 - Signed off by Godwin (2026-11-11): "looks good, merge it."
+
+## 2026-12-04 — Phase 5 plan expanded (PR open; changes PLAN scope)
+- Author/session: Godwin (Claude Code).
+- Done:
+  - Replaced the Phase 5 outline with Godwin's scope: four stop policies (5.2–5.5) on a
+    `RotorController` (5.1); Datamining, Websearch, shuffle and a contrived elephant workload
+    (5.6); a full-scale evaluation on Isabel's desktop (5.7); and optional visualizer and
+    proposal-step items (5.8, 5.9).
+  - Added D18.
+- Working agreement:
+  - Code for 5.1–5.5 is written together after Godwin's go-ahead.
+  - Godwin's laptop runs small tests only.
+  - Full-scale runs need a second go-ahead and run on Isabel's desktop.
+- No code changes.

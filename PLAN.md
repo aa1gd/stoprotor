@@ -22,7 +22,7 @@
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
-| 5 | StopRotor (proposal steps 1–4) | 11/30 → 12/7 → 12/18 | ☐ (outline only) |
+| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (planned 2026-12-04; waiting for the go-ahead to code) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
@@ -39,7 +39,8 @@ These choices hold across phases. Changing one needs a note in `docs/decisions.m
 1. **One SST element library (`rotorsim`) serves all three networks.** RotorNet, Opera,
    and StopRotor are *configurations* of the same components, selected by parameters
    such as `schedule=rotornet|opera`, `bulk=direct|rotorlb`, `lowlat=none|expander`, and
-   `stop_policy=none|naive|multi|adaptive`. StopRotor then only adds behavior; it doesn't
+   `stop=NoStop|LeftoverStop` (the four Phase 5 policies are `LeftoverStop` settings).
+   StopRotor then only adds behavior; it doesn't
    need a rewrite. This follows the proposal's simulation framework section.
 2. **Components** (per the proposal):
    - `rotorsim.Rack`: one combined component per rack containing host traffic
@@ -470,48 +471,244 @@ docs/papers/                 # the PDFs
 
 ---
 
-## Phase 5 — StopRotor (outline; detail it at the start of Phase 5)
+## Phase 5 — StopRotor
 
-> Before starting Phase 5, re-read the proposal and expand each step below into the same
-> deliverables and acceptance format. Then confirm the expanded plan with both partners.
+> **Scope set by Godwin on 2026-12-04.** It replaces the earlier outline built from the
+> proposal's steps. StopRotor is studied as four stop policies, all settings of one policy
+> class.
+>
+> **Who does what:**
+> - **Godwin's laptop (Claude Code):** writes the code for 5.1–5.6 and runs only small-scale
+>   verification tests.
+> - **Isabel's desktop:** runs the full-scale evaluation (5.7).
+>
+> **Order of work:**
+> - **5.1–5.5 are coded together, in one branch and PR, once Godwin gives the go-ahead.** This
+>   departs from the usual one-step-at-a-time rule, at Godwin's request. Each step still gets
+>   its own commits and its own acceptance evidence.
+> - **No full-scale run starts before Godwin gives a second go-ahead.**
 
-**Open design questions to settle first** (record the answers in `docs/decisions.md`):
-- ~~**Phase after a stop.**~~ **Decided (D9): a resumed rotor carries on from where it
-  stopped**, so its phase shifts. Because two switches may then reconfigure in the same
-  slice, routing must use the live rotor map, and the evaluation should measure how often
-  the "≥ u − 1 switches up" expander assumption is violated.
-- **Stop granularity.** Does one long flow stop the whole rotor (freezing all its
-  `N_R/2` circuits)? This is the proposal's "many small rotors" argument.
-- **Control latency.** How long does it take for stop/resume and the global map to
-  reach every ToR? Options are in-band through circuits, or an out-of-band control
-  network with a fixed delay. The proposal's step 1a needs this.
-- **Routing during a stop.** Low-latency routing tables are precomputed per slice. A
-  stop makes the topology history-dependent, so routes must be recomputed online, or a
-  table must be precomputed for each possible stopped-switch combination.
+### Phase 5 design (D18)
 
-**Steps (from the proposal):**
-- ☐ 5.1 `RotorController`: the global rotor-state map, stop/resume API, map
-  distribution to ToRs with configured latency, and the `STOPPED` state in traces and
-  the visualizer.
-- ☐ 5.2 **Proposal step 1:** naive stopping. Stop a rotor when a direct flow can't finish
-  within one slot and resume when the flow finishes. At most 1 rotor stopped at a time.
-- ☐ 5.3 **Proposal step 2:** allow any number of stopped rotors, as long as at least 3
-  keep rotating.
-- ☐ 5.4 **Proposal step 3:** when a rotor stops, re-evaluate queued traffic and use
-  direct or multi-hop paths accordingly. Raise the bulk/low-latency threshold in
-  proportion to the advertised stop duration. A stopped rotor broadcasts how long it
-  will be stopped.
-- ☐ 5.5 *(Optional)* **Proposal step 4:** anticipatory RotorLB that fills idle circuits
-  of a stopped rotor with other large flows.
-- ☐ 5.6 **Evaluation:** Datamining, Websearch, and FB Hadoop workloads at increasing
-  load. Compare StopRotor with Opera, RotorNet, 3:1 Clos, and expander on these metrics:
-  - throughput over time;
-  - FCT versus flow size;
-  - RTT of low-latency traffic;
-  - buffer occupancy;
-  - per-hop wait time.
+- **Stop granularity:** a whole switch. All circuits of its current matching stay up (about
+  54 rack pairs at 108 racks), and the switch keeps that matching.
+- **Resume (D9):** the switch carries on from where it stopped. It finishes its dwell and then
+  takes its next matching, so its offset shifts by the stop duration.
+- **Decisions are made one slice ahead.** The controller decides at the start of slice k
+  whether each switch due to reconfigure at the end of slice k stops or rotates. The decision
+  reaches every rack after `ctrl_latency_ns`. The default is 10 µs, which is less than
+  ε = 90 µs (Opera §4.1), so no rack ever routes a packet on a stale map.
+- **Idealized controller (deviation):** the controller reads the global bulk queue state
+  directly, as `RlbMaster` already does (D14). The cost of collecting that state isn't
+  modeled.
+- **Routing during a stop:** each rack recomputes its routes from the live map, using BFS
+  with the same tie-breaking as the route files (D12), whenever the map changes. While no
+  switch has ever stopped, the static route files are used. So `stop` = `NoStop` stays
+  bit-identical to Opera.
+- **What counts as traffic:** bulk traffic only. That means RotorLB bytes queued for a
+  circuit: direct (local) bytes from rack i for rack j, plus relayed (nonlocal) bytes held at
+  i for j, in both directions. Low-latency traffic already avoids reconfiguring switches and
+  isn't counted. *(Flagged for review.)*
+- **Preemption:** at each decision point, the candidates are the switches already stopped
+  plus the switches due to rotate. The top n by score stay stopped or stop, and the rest
+  rotate. A stopped switch that drops out of the top n, or whose leftover traffic reaches 0,
+  resumes at that boundary. With `preempt = false`, a stopped switch is held until its
+  leftover traffic is 0 and only free slots are contested. *(Flagged for review.)*
 
-  Also make a visualizer scenario that shows a rotor stopping and resuming.
+### Definitions (per switch s, at a decision point)
+
+- **leftover_sum(s):** the remaining bytes of every unfinished bulk flow queued on any circuit
+  of s's current matching. *Remaining* bytes, not original flow sizes. *(Flagged for review.)*
+- **leftover_max(s):** the remaining bytes of the largest single unfinished bulk flow on any
+  circuit of s.
+- **waiting(s):** the bulk bytes queued for the rack pairs that s's **next** matching would
+  connect. This is the traffic a stop delays. Parameter `wait_lookahead` = number of next
+  matchings counted (default 1).
+- **A switch needs to stop** when it is due to rotate and its leftover traffic is > 0.
+
+All four policies are one `stop` SubComponent, `rotorsim.LeftoverStop`, on `RotorController`,
+with these parameters:
+- `metric` = `sum | max`;
+- `max_stopped` = n;
+- `min_leftover` = X;
+- `wait_weight` = w;
+- `wait_lookahead`;
+- `preempt`.
+
+A switch passes when leftover ≥ X and leftover ≥ w · waiting. Passing switches are ranked by
+leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
+
+### ☐ 5.1 RotorController and stop machinery
+- **Deliverables:**
+  - `rotorsim.RotorController` component:
+    - keeps the live rotor map: matching index, state (`ACTIVE`, `RECONFIGURING` or
+      `STOPPED`), and epoch offset per switch;
+    - runs the one-slice-ahead decision loop;
+    - sends stop/resume to the `RotorSwitch`es and map updates to the racks with
+      `ctrl_latency_ns`;
+    - has a `stop` slot (`NoStop`, plus a scripted `ScriptedStop` for tests).
+  - `RotorSwitch` honors `STOPPED` and shifts its epoch on resume.
+  - `RlbMaster`:
+    - extends circuit deadlines while a switch is stopped;
+    - exposes per-circuit leftover traffic (sum and largest flow) and per-pair queued bytes
+      to the controller.
+  - `Rack` routes from the live map, and never sends over any switch that is reconfiguring.
+  - Trace: the `STOPPED` state and stop/resume events, a trace schema version bump, and
+    `docs/trace-format.md`.
+  - Per-run stop statistics:
+    - number of stops and their durations;
+    - the fraction of time with k switches stopped;
+    - per slice, the number of switches reconfiguring at once.
+- **Accept when:**
+  - with `NoStop`, every existing test passes and Opera FCTs are identical to before;
+  - a scripted stop of switch s from t1 to t2 (24 racks, u = 6) shows:
+    - s's circuits stay up and its matching is unchanged;
+    - after resume, s's offset has shifted by t2 − t1;
+    - byte conservation holds;
+    - 0 packets use a reconfiguring switch;
+    - 0 drops caused by a stale map.
+
+### ☐ 5.2 Policy 1: naive single stop (`max_stopped = 1`, X = 0, w = 0), both metrics
+- Any switch that still has bulk traffic when it is due to rotate is a candidate. If several
+  are candidates, including one already stopped, only the one with the greatest leftover
+  traffic stops. Run each scenario with `metric = sum` and with `metric = max`.
+- **Accept when:**
+  - **8 racks, 4 switches, one 20 MB flow:** the switch carrying it stops at its boundary,
+    resumes when the flow finishes, and the flow's FCT is lower than under Opera;
+  - **hand-built demand where the two metrics disagree** (switch A has many medium flows,
+    switch B has one large one): `sum` stops A and `max` stops B;
+  - never more than 1 switch is stopped at once.
+
+### ☐ 5.3 Policy 2: up to n stopped, top n by leftover traffic; connectivity accounting
+- `max_stopped` = n. By default n ≤ u − 3, so at least 3 switches keep rotating (proposal).
+  A flag allows larger n, so connectivity can be studied up to n = u − 1.
+- **Connectivity measurements** (Godwin: "make note of how many nodes lose connectivity
+  when n rotors are stopped"):
+  - **Direct connectivity:** the rack pairs with no direct circuit available while switches
+    are stopped, meaning the pairs in the stopped switches' other matchings. Report the
+    time-average and the maximum.
+    - Expected at 108 racks: about 17 × 54 ≈ 900 of 5,778 pairs (about 16%) per stopped
+      switch, so about 48% at n = 3.
+  - **Multi-hop connectivity:** per slice, from the live graph:
+    - the rack pairs with no path;
+    - isolated racks;
+    - mean and maximum path length.
+
+    Stopped circuits stay up, so a stop alone removes no links. Multi-hop connectivity is
+    lost only when phase shifts make several switches reconfigure in the same slice (D9).
+  - **Standalone graph analysis** (no SST, like Opera Fig 11):
+    `experiments/stoprotor/connectivity/` covers n = 0 to 5 stopped switches on the 108-rack
+    topology, for the worst case and for random sets of stopped switches.
+- **Accept when** (24 racks, u = 6):
+  - never more than n switches are stopped;
+  - with hand-built demands, the n switches that stop are the top n by leftover traffic;
+  - the simulator's connectivity counts equal the standalone analysis for the same stopped
+    set.
+
+### ☐ 5.4 Policy 3: leftover threshold X
+- A switch stops only if leftover(s) ≥ X. Values to sweep:
+  - 0.7 MB, about one direct visit (550 µs at 10 Gb/s);
+  - 15 MB, Opera's bulk cutoff;
+  - 100 MB;
+  - 1 GB.
+- **Accept when:**
+  - leftover just below X leaves the switch rotating, and leftover just above X stops it;
+  - X = 0 reproduces policies 1 and 2 exactly.
+
+### ☐ 5.5 Policy 4: weight on the traffic waiting for the rotor to turn
+- A switch stops only if leftover(s) ≥ w · waiting(s), so a stop that would delay a lot of
+  traffic queued for the next matching is skipped. Passing switches are ranked by
+  leftover − w · waiting. Values to sweep: w ∈ {0.5, 1, 2}.
+- **Accept when:**
+  - with heavy demand queued for s's next matching, s rotates; with light demand, s stops;
+  - w = 0 reproduces policy 3 exactly.
+
+### ☐ 5.6 Workloads and experiment harness (Godwin's laptop; small scale only)
+- **Workloads:**
+  1. **Datamining:** the authors' Fig 7 flow files with Opera's settings (15 MB cutoff).
+  2. **Websearch:** the authors' Fig 9 flow files.
+     - With the paper's 30 MB cutoff no flow is bulk, so StopRotor never stops. That run is a
+       check that StopRotor equals Opera.
+     - The main runs use a 15 MB cutoff: 2.8% of flows are then bulk, carrying 34% of bytes.
+       They get an Opera reference at 15 MB too.
+  3. **Shuffle:** the authors' Fig 8 100 KB all-to-all, tagged bulk.
+     - Each rack pair has 36 × 100 KB = 3.6 MB, about 5 direct visits' worth, so stops do
+       trigger.
+     - Every pair waits on rotation, which makes this the hardest test for policy 4.
+  4. **Contrived elephant workload** (where StopRotor should shine):
+     - A fraction f of hosts (default 0.75) each send one tagged-bulk flow of S bytes to a
+       fixed partner host in another rack, all starting at t = 0.
+     - `pairing = host` (default): a seeded random derangement of hosts.
+     - `pairing = rack`: every sending host in rack A sends to rack B, for a seeded random
+       rack permutation. This concentrates demand on rack pairs.
+     - Optional light Websearch background (1%) to measure the cost to low-latency flows.
+     - Default S = 100 MB at full scale: about 49 GB in total, about 20 min per run on an
+       i7-1260P. S = 1 GB costs about 10×.
+- **Harness:**
+  - `experiments/stoprotor/<workload>/run.py` plus `params.yaml`: a run matrix of policy
+    configs × loads.
+  - A resumable `runs.csv` recording wall time, peak memory and seed per run.
+  - Options: `--quick` (small scale), `--configs` (filter the matrix), `--jobs N` (parallel
+    runs on a desktop).
+  - Metrics:
+    - FCT vs flow size (mean and p99 per bucket, `rotortools.fctstats`);
+    - throughput over time;
+    - low-latency FCT (as the RTT measure);
+    - buffer occupancy and per-hop wait;
+    - the stop statistics and connectivity from 5.1 and 5.3.
+- **Runbook** `docs/stoprotor-runbook.md`, for Isabel:
+  - exact commands for `scripts\dev.ps1` and `scripts/dev.sh`;
+  - the run matrix, with expected time and memory per run;
+  - `STOPROTOR_MEM` and `--jobs` guidance for a desktop;
+  - how to commit results.
+- **Accept when:**
+  - every workload × every policy config runs `--quick` in the smoke tests on Godwin's laptop
+    (8 racks / 4 switches for n = 1; 24 racks / u = 6 for n ≤ 3), each in about a minute or
+    less;
+  - the contrived workload at small scale is reported for Opera vs StopRotor. If StopRotor
+    doesn't beat Opera there, that is investigated before any full-scale run.
+
+### ☐ 5.7 Full-scale evaluation (Isabel's desktop; starts only after Godwin's go-ahead)
+- **Tier 1, the main results:**
+  - **Configs:** the Opera reference runs that are still missing (Websearch at 15 MB, and the
+    contrived workload), plus policies 1–2 with `metric` ∈ {sum, max} × n ∈ {1, 2, 3}: 6
+    configs.
+  - **Workloads and loads:** Datamining 10, 25, 40%; Websearch 1, 5, 10%; shuffle; contrived
+    (f = 0.75, S = 100 MB).
+- **Tier 2, the sweeps:**
+  - **Configs:**
+    - X ∈ {0.7 MB, 15 MB, 100 MB, 1 GB} × `metric` ∈ {sum, max} at the best n from Tier 1
+      (8 configs);
+    - w ∈ {0.5, 1, 2} × `metric` ∈ {sum, max} (6 configs).
+  - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle, contrived.
+- **Cost estimate,** from the Opera runs on an i7-1260P, one run at a time:
+  - **Tier 1:** about 2 h per config, so about 13 h including the reference runs.
+  - **Tier 2:** about 45 min per config, so about 10 h.
+  - **Running in parallel:** a desktop with more RAM can run several jobs at once.
+    Websearch at 10% needs about 3.7 GB per job.
+- **Deliverables:**
+  - `results/stoprotor/` and `docs/results/stoprotor.md`, comparing the StopRotor policies
+    with Opera, plus the authors' published 3:1 Clos and u = 7 expander curves (Datamining,
+    Websearch, shuffle).
+  - The baselines don't classify flows, so their Websearch curves apply at either cutoff.
+  - The contrived workload has no published baseline.
+  - The connectivity table for n = 0 to 5.
+- **Accept when:**
+  - every Tier 1 run completes, or each failure is explained;
+  - the results doc reports every metric;
+  - Godwin signs off.
+
+### ☐ 5.8 *(Optional)* Visualizer: a stop/resume scenario
+- A small scenario: 8 racks, 4 switches, one elephant flow.
+- It shows a switch entering `STOPPED`, the live-map paths around it, and its resume with a
+  phase shift.
+- **Accept when:** a human signs off.
+
+### ☐ 5.9 *(Optional)* Proposal steps 3–4
+- **Proposal step 3:** a stopped switch advertises how long it will stop. Racks raise the
+  bulk/low-latency threshold in proportion and re-evaluate queued traffic.
+- **Proposal step 4:** an anticipatory RotorLB fills the idle circuits of a stopped switch
+  with other large flows.
 
 ---
 
