@@ -152,7 +152,12 @@ The design defaults (`PLAN.md` Phase 5, "Phase 5 design"):
 - the controller has an idealized global view of bulk queues, as `RlbMaster` already does;
 - racks route from the live map once anything has stopped;
 - only bulk traffic counts;
-- stopped and due-to-rotate switches are re-ranked at every decision (preemption).
+- bumping (`preempt`) is an on/off option, and both settings are evaluated (Godwin);
+- stopped circuits stay usable by low-latency traffic (`stopped_lowlat = share`), with
+  `exclude` as an option.
+
+Connectivity is measured as the mean multi-hop shortest-path hop count against the number of
+stopped switches n (Godwin), both per slice in the simulator and in a standalone graph analysis.
 
 Three of these are flagged in the plan for Godwin to confirm when the code is reviewed: only
-bulk counts, remaining bytes rather than original sizes, and preemption.
+bulk counts, remaining bytes rather than original sizes, and the `stopped_lowlat` default.

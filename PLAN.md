@@ -509,11 +509,19 @@ docs/papers/                 # the PDFs
   circuit: direct (local) bytes from rack i for rack j, plus relayed (nonlocal) bytes held at
   i for j, in both directions. Low-latency traffic already avoids reconfiguring switches and
   isn't counted. *(Flagged for review.)*
-- **Preemption:** at each decision point, the candidates are the switches already stopped
-  plus the switches due to rotate. The top n by score stay stopped or stop, and the rest
-  rotate. A stopped switch that drops out of the top n, or whose leftover traffic reaches 0,
-  resumes at that boundary. With `preempt = false`, a stopped switch is held until its
-  leftover traffic is 0 and only free slots are contested. *(Flagged for review.)*
+- **Bumping is an option, `preempt` = `on | off`** (Godwin, 2026-12-04). Both settings are
+  evaluated.
+  - **`on`:** at each decision point, the candidates are the switches already stopped plus
+    the switches due to rotate. The top n by score stay stopped or stop, and the rest rotate.
+    A stopped switch that drops out of the top n resumes at that boundary.
+  - **`off`:** a stopped switch is held until its leftover traffic reaches 0. Only free stop
+    slots are contested, among the switches due to rotate.
+  - In both settings, a stopped switch resumes when its leftover traffic reaches 0.
+- **Low-latency use of stopped circuits, `stopped_lowlat` = `share | exclude`:**
+  - **`share`** (default, as in Opera): a stopped circuit stays in the low-latency routing
+    graph, and low-latency packets keep priority over bulk on it.
+  - **`exclude`:** a stopped switch's circuits are reserved for bulk and removed from the
+    routing graph, so low-latency paths get longer as n grows. *(Flagged for review.)*
 
 ### Definitions (per switch s, at a decision point)
 
@@ -533,7 +541,7 @@ with these parameters:
 - `min_leftover` = X;
 - `wait_weight` = w;
 - `wait_lookahead`;
-- `preempt`.
+- `preempt` (`on | off`).
 
 A switch passes when leftover ≥ X and leftover ≥ w · waiting. Passing switches are ranked by
 leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
@@ -582,28 +590,43 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 ### ☐ 5.3 Policy 2: up to n stopped, top n by leftover traffic; connectivity accounting
 - `max_stopped` = n. By default n ≤ u − 3, so at least 3 switches keep rotating (proposal).
   A flag allows larger n, so connectivity can be studied up to n = u − 1.
-- **Connectivity measurements** (Godwin: "make note of how many nodes lose connectivity
-  when n rotors are stopped"):
-  - **Direct connectivity:** the rack pairs with no direct circuit available while switches
-    are stopped, meaning the pairs in the stopped switches' other matchings. Report the
-    time-average and the maximum.
-    - Expected at 108 racks: about 17 × 54 ≈ 900 of 5,778 pairs (about 16%) per stopped
-      switch, so about 48% at n = 3.
-  - **Multi-hop connectivity:** per slice, from the live graph:
-    - the rack pairs with no path;
-    - isolated racks;
-    - mean and maximum path length.
-
-    Stopped circuits stay up, so a stop alone removes no links. Multi-hop connectivity is
-    lost only when phase shifts make several switches reconfigure in the same slice (D9).
-  - **Standalone graph analysis** (no SST, like Opera Fig 11):
-    `experiments/stoprotor/connectivity/` covers n = 0 to 5 stopped switches on the 108-rack
-    topology, for the worst case and for random sets of stopped switches.
+- **Connectivity: multi-hop path length as a function of n** (Godwin, 2026-12-04: "I want
+  to be able to see the average number of hops it takes to go from one point to another as a
+  function of how many rotors n stop").
+  - **Headline metric:** the mean shortest-path hop count over all rack pairs in the live
+    low-latency routing graph.
+    - Also reported: the hop-count distribution, the maximum, the rack pairs with no path,
+      and isolated racks.
+    - Plotted against the number of stopped switches n.
+  - **In the simulator:**
+    - Every slice, the mean hop count of that slice's live graph is logged, keyed by how many
+      switches are stopped and how many are reconfiguring.
+    - The hops actually taken by low-latency packets are logged with the same keys, giving
+      the mean and distribution of hops taken by real traffic as a function of n.
+  - **Standalone graph analysis** (no SST, like Opera Fig 11, `experiments/stoprotor/
+    connectivity/`): the 108-rack topology with n = 0 to 5 stopped switches, at every slice
+    position. Covers random and worst-case sets of stopped switches, both `stopped_lowlat`
+    settings, and 1 or 2 switches reconfiguring at once. It produces a plot of the mean
+    hop count against n.
+  - **Expectation to check:**
+    - With `share`, a stopped switch's circuits stay up, so each slice still has u − 1
+      matchings' worth of links. The mean hop count should then stay close to Opera's. It
+      rises only when phase shifts make two switches reconfigure in the same slice (D9).
+    - With `exclude`, every stopped switch removes a matching from the graph, so the mean
+      hop count should grow with n. At n = u − 1 = 5 with one switch reconfiguring, the graph
+      has no links left at all.
+  - **Also logged (secondary):** the rack pairs with no direct circuit while switches are
+    stopped. That is about 17 × 54 ≈ 900 of 5,778 pairs (about 16%) per stopped switch at 108
+    racks.
 - **Accept when** (24 racks, u = 6):
   - never more than n switches are stopped;
   - with hand-built demands, the n switches that stop are the top n by leftover traffic;
-  - the simulator's connectivity counts equal the standalone analysis for the same stopped
-    set.
+  - for the same stopped set and slice, the simulator's per-slice mean hop count equals the
+    standalone analysis exactly;
+  - the hop counts of traced low-latency packets match the BFS shortest paths of the live
+    graph;
+  - `preempt = on` and `off` behave as defined on a hand-built case where a new switch
+    outranks the one already stopped: `on` swaps them, and `off` keeps the stopped one.
 
 ### ☐ 5.4 Policy 3: leftover threshold X
 - A switch stops only if leftover(s) ≥ X. Values to sweep:
@@ -670,9 +693,11 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 
 ### ☐ 5.7 Full-scale evaluation (Isabel's desktop; starts only after Godwin's go-ahead)
 - **Tier 1, the main results:**
-  - **Configs:** the Opera reference runs that are still missing (Websearch at 15 MB, and the
-    contrived workload), plus policies 1–2 with `metric` ∈ {sum, max} × n ∈ {1, 2, 3}: 6
-    configs.
+  - **Configs:**
+    - the Opera reference runs that are still missing (Websearch at 15 MB, and the contrived
+      workload);
+    - policies 1–2 with `metric` ∈ {sum, max} × n ∈ {1, 2, 3} and `preempt = on`: 6 configs;
+    - `preempt = off` for `metric` ∈ {sum, max} × n ∈ {1, 3}: 4 configs.
   - **Workloads and loads:** Datamining 10, 25, 40%; Websearch 1, 5, 10%; shuffle; contrived
     (f = 0.75, S = 100 MB).
 - **Tier 2, the sweeps:**
@@ -682,7 +707,7 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
     - w ∈ {0.5, 1, 2} × `metric` ∈ {sum, max} (6 configs).
   - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle, contrived.
 - **Cost estimate,** from the Opera runs on an i7-1260P, one run at a time:
-  - **Tier 1:** about 2 h per config, so about 13 h including the reference runs.
+  - **Tier 1:** about 2 h per config, so about 21 h including the reference runs.
   - **Tier 2:** about 45 min per config, so about 10 h.
   - **Running in parallel:** a desktop with more RAM can run several jobs at once.
     Websearch at 10% needs about 3.7 GB per job.
@@ -692,7 +717,9 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
     Websearch, shuffle).
   - The baselines don't classify flows, so their Websearch curves apply at either cutoff.
   - The contrived workload has no published baseline.
-  - The connectivity table for n = 0 to 5.
+  - The plot of mean hop count against n, for n = 0 to 5. It combines the standalone
+    analysis with the hop counts measured in Tier 1, for `share`. `exclude` appears in the
+    standalone analysis, and in simulation only if Godwin asks for it.
 - **Accept when:**
   - every Tier 1 run completes, or each failure is explained;
   - the results doc reports every metric;
