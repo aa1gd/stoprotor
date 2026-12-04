@@ -136,3 +136,28 @@ validator next to them (all-pairs CVD and normal-vision floors), so low-latency 
 headers are dashed ink, control packets are thin gray, and trims and NACKs use the status red,
 always with a ✕ and a label. The violet path overlay appears in packet traces only while traffic
 is hidden, so it never sits next to the blue bulk arrows.
+
+## D18 (2026-12-04) — Phase 5: four stop policies as settings of one `LeftoverStop` policy
+Godwin set Phase 5's scope: a naive single stop, then up to n stops, then a leftover-traffic
+threshold X, then a weight w on the traffic waiting for the rotor to turn. Each is run with two
+meanings of "leftover traffic": the sum of the remaining bytes of unfinished flows, and the
+largest single flow. All four are parameters of one `rotorsim.LeftoverStop` SubComponent in the
+`stop` slot of `RotorController`. So they share code, and setting X = 0 and w = 0 reproduces the
+earlier policies exactly (D1).
+
+The design defaults (`PLAN.md` Phase 5, "Phase 5 design"):
+- the whole switch stops;
+- decisions are made one slice ahead, with a 10 µs controller latency (less than ε, so racks
+  never route on a stale map);
+- the controller has an idealized global view of bulk queues, as `RlbMaster` already does;
+- racks route from the live map once anything has stopped;
+- only bulk traffic counts;
+- bumping (`preempt`) is an on/off option, and both settings are evaluated (Godwin);
+- stopped circuits stay usable by low-latency traffic (`stopped_lowlat = share`), with
+  `exclude` as an option.
+
+Connectivity is measured as the mean multi-hop shortest-path hop count against the number of
+stopped switches n (Godwin), both per slice in the simulator and in a standalone graph analysis.
+
+Three of these are flagged in the plan for Godwin to confirm when the code is reviewed: only
+bulk counts, remaining bytes rather than original sizes, and the `stopped_lowlat` default.
