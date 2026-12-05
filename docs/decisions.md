@@ -221,3 +221,41 @@ Godwin chose the slim run list after the small-scale comparison (memo `docs/stop
   `stopexp.parse_config` turns `<metric>-n<k>[-nobump][-X<size>][-w<w>][+ha][+hb]` into
   options. What is listed is exactly what runs and what `runs.csv` calls it. `matrix` and
   `matrix.rlb_changes` are gone.
+
+## D22 (2026-12-05) — Optional termination after all application flows are delivered
+Isabel authorized completion-based termination, with the existing simulation-time limit as a
+safeguard, without changing whole-dwell holds or launching full-scale evaluations.
+- `stop_on_completion` is off by default. Packet configs and the StopRotor experiment runners
+  expose `--stop-on-completion`. No workload parameters or deadlines change.
+- Each destination Rack counts its input inter-rack flows, including future starts, and uses
+  SST's primary-component exit API to keep the simulation alive until all have arrived. SST
+  coordinates the racks, including across threads; no new global controller is needed.
+- Completion means delivery of all application payload, as for FCT, not draining final ACKs,
+  PULLs or other control traffic. Intra-rack flows remain outside the network model.
+- The maximum simulated time still ends stalled/incomplete runs. Outputs include actual end
+  time, last delivery time, completion counts and `all_flows_completed` / `time_limit` reason.
+- Completion-mode experiment outputs use `completion/` (or `completion-quick/`) within each
+  workload's results directory so resume records cannot replace/reuse fixed-window or other-size
+  runs. Fixed-duration reproduction and trace-generation behavior remains the default.
+- Time-series consumers must use the observed duration. The last utilization bin can be
+  partial (`duration_ms`); slice statistics remain samples, not exact held-time integrals.
+
+## D23 (2026-12-05) — Prepare full evaluation with dataset-informed maximum times
+Isabel requested the recommended maximums, serial input prefetch, a fresh results root,
+and a local commit. This authorizes preparation only: full runs still await a separate go-ahead.
+- Keep arrival windows, input seeds, classifiers, policies and whole-dwell holds unchanged.
+  Increase only drain/stop limits: Datamining 10/25/40% ends at 2/2/3 s; Websearch 1/5/10%
+  at 1.2/1.2/1.4 s; shuffle at 200 ms; dense Tier 3 elephant pairings at 1.2 s. Tier 1
+  elephant limits stay 600 ms; quick Datamining remains 200 ms.
+- The Websearch 30 MB control pair shares the 5% load entry, so both controls inherit its
+  1.2 s maximum rather than introducing per-config timing behavior. Completion mode ends
+  the controls as soon as their unchanged workload finishes.
+- The 40% Datamining source-host bound is 1.717 s (one source sends two 1 GB flows), so
+  the prior 0.7 s maximum could not finish every flow, even without network contention.
+- Prefetch the six Datamining/Websearch inputs in one serial `operasim.published` call.
+  Parallel first-use Git checkouts in that helper are not synchronized. Verify the files
+  against their pinned Git blobs before launch.
+- Use a fresh, versioned result root when changing limits because resume keys contain only
+  config/load, not the parameter hash. Retain a manifest with input/parameter hashes and the
+  local source commit. The prepared command uses a 24 GiB cap, five jobs, completion mode,
+  and the existing elephant gate; it does not bypass the full-scale authorization requirement.

@@ -8,9 +8,9 @@ rlb_epsilon_ns: 48800
 seed: 1
 tiers: [1]
 loads:
-  1:  {window_s: 1.0, drain_s: 0.1, tiers: [1]}
-  5:  {window_s: 1.0, drain_s: 0.1, tiers: [1, 2, 3]}
-  10: {window_s: 1.0, drain_s: 0.2, tiers: [1]}
+  1:  {window_s: 1.0, drain_s: 0.2, tiers: [1]}        # 1.2 s maximum
+  5:  {window_s: 1.0, drain_s: 0.2, tiers: [1, 2, 3]}  # shared 1.2 s maximum, including the 30 MB control pair
+  10: {window_s: 1.0, drain_s: 0.4, tiers: [1]}        # 1.4 s maximum
 extra_configs:
   opera-30MB: {tier: 3, cutoff_bytes: 30000000}
   sum-n1-30MB: {tier: 3, cutoff_bytes: 30000000, policy: leftover, metric: sum, max_stopped: 1, log: 1}

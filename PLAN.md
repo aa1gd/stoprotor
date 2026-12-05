@@ -761,6 +761,21 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   - the results doc reports every metric;
   - Godwin signs off.
 
+#### Completion-based termination support (Isabel, 2026-12-05; D22)
+- **Status:** implemented and verified on `phase5/5.7-stop-on-completion`; not merged.
+- **Launch preparation (D23):** dataset-informed full-run limits applied; six reference inputs
+  prefetched and verified serially; a fresh results root, manifest and 24 GiB/five-job launch
+  command prepared. Full runs have not started and still await the explicit go-ahead.
+- Optional `--stop-on-completion`: end once every input inter-rack flow has been delivered,
+  while retaining the configured simulation-time limit for incomplete/stalled runs.
+- Record actual end time, termination reason and unfinished-flow count; separate completion
+  outputs and resume records from fixed-duration and quick/full runs. Whole-dwell holds,
+  existing workload limits, and the full-scale run list are unchanged.
+- Acceptance: identical completed-flow FCTs to fixed runs; future arrivals prevent early exit;
+  mixed bulk/low-latency and threaded runs complete; empty inputs exit; incomplete flows hit the
+  time limit; quick runs and the automated suite pass. Evidence: `tests/python/test_completion.py`
+  and the progress log. Full-scale evaluation remains unchecked and awaits its existing go-ahead.
+
 ### ☐ 5.8 *(Optional)* Visualizer: a stop/resume scenario
 - A small scenario: 8 racks, 4 switches, one elephant flow.
 - It shows a switch entering `STOPPED`, the live-map paths around it, and its resume with a

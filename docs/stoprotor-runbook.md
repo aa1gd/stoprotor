@@ -133,6 +133,69 @@ STOPROTOR_MEM=24g scripts/dev.sh run python3 experiments/stoprotor/run_all.py [-
 
 ## 3. Time and memory
 
+### Optional: finish after every flow is delivered
+
+Add `--stop-on-completion` to a workload script or `run_all.py` to end each simulation after
+all input inter-rack flows finish. It is off by default; the existing `stop_ms` or
+`window_s + drain_s` remains a maximum, not an automatically extended deadline. It also counts
+flows scheduled to start later, so an idle interval does not end a run prematurely.
+
+For a small verification run (does not launch a full-scale tier):
+
+```powershell
+.\scripts\dev.ps1 run python3 experiments/stoprotor/elephant/run.py --quick --configs opera sum-n1-w1+ha+hb --stop-on-completion
+```
+```bash
+scripts/dev.sh run python3 experiments/stoprotor/elephant/run.py --quick --configs opera sum-n1-w1+ha+hb --stop-on-completion
+```
+
+Completion-mode outputs are under `<workload>/completion/`, or
+`<workload>/completion-quick/` with `--quick`, below the normal results root
+(`STOPROTOR_RESULTS_DIR` is still supported). This prevents resume from reusing results from
+the other mode/network size. Run the same flags again to resume full-mode experiments;
+`--quick` intentionally reruns its small cases. `--replot` needs the same mode/size flags.
+
+`runs.csv` adds `termination_reason`, `end_ms`, `last_completion_ms`, `flows_unfinished`, and
+`stop_on_completion`. Each raw run also has `termination_<config>@<load>.json`. The low-level
+`run_packet(..., stop_on_completion=True)` returns the same information in `PacketResult.termination`
+and writes `out/termination.json`.
+
+- `all_flows_completed`: every modeled flow's payload has reached its final destination.
+- `time_limit`: the simulation reached its configured maximum (the normal reason in fixed
+  mode). Inspect `flows_unfinished`; do not compare only completed-flow means if flows are missing.
+- Final ACK/control traffic need not drain before completion termination. Queue/transport
+  counters therefore need not equal a later, fully quiescent fixed-duration snapshot.
+- Use fixed duration for reproduction plots, visualizer end snapshots, or a common observation
+  window. Early termination shortens throughput/queue timelines. Utilization CSVs in completion
+  mode include each bin's `duration_ms`, including the final partial bin; use that duration for
+  normalization. `frac_slices_held` and hop tables remain sampled slice statistics over the run.
+- The elephant best-case gate now requires both configs to finish all flows, positive finite
+  means, and zero switch drops/routing failures before declaring a win. It is not a complete
+  correctness check and does not authorize full-scale evaluation.
+
+### Resource budget
+
+**Prepared limits (2026-12-05, D23):** Datamining now ends at 2.0 / 2.0 / 3.0 s for
+10 / 25 / 40% load; Websearch at 1.2 / 1.2 / 1.4 s for 1 / 5 / 10%; shuffle at 200 ms;
+Tier 1 elephants at 600 ms; dense Tier 3 elephants at 1.2 s. Arrival windows are unchanged.
+The 30 MB Websearch controls share the 5% entry's 1.2 s cap. Use completion termination to
+avoid simulating unused tail time. These are safeguards, not guaranteed completion times.
+
+Before parallel first use, prefetch all six Datamining/Websearch flow files serially with
+`rotortools.operasim.published`: its Git sparse checkout is not synchronized between worker
+threads. The 2026-12-05 preparation verified those files against the pinned reference blobs.
+Use a fresh `STOPROTOR_RESULTS_DIR` for different time limits; resume does not fingerprint
+parameters. Pass this variable into the container with `run env STOPROTOR_RESULTS_DIR=/work/...`;
+setting it only in host PowerShell does not forward it through the wrapper.
+
+The desktop benchmark (8 VM CPUs, about 26 GB VM memory, 24 GiB container) completed equal
+twenty-job short batches in 180.74 s with four workers vs 150.92 s with five; peak memory was
+5.14 vs 6.38 GiB, no swap or OOM kills. Five is the measured recommendation for Tier 1.
+These short windows do not validate full-length Websearch memory: retain about 4.5 GiB/job.
+The older estimates below predate the larger safeguards and are reference measurements,
+not a current-desktop forecast. Budget roughly 5–8 h for Tier 1 at five workers, with wide
+uncertainty from full-scale stopping behavior; this is extrapolated, not a completed run.
+
 From the Opera reproduction runs on Godwin's i7-1260P, one run at a time
 (`docs/progress-log.md`, step 3.6). A StopRotor run should cost about the same as the Opera
 run of the same workload and load; the elephant figure is an estimate.

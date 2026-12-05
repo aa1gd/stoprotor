@@ -18,6 +18,7 @@ raw FCT / stops / slices files under raw/ (gitignored).
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import resource
 import shutil
@@ -160,10 +161,12 @@ def run_one(p: dict, name: str, cfg: dict | None, load, lcfg: dict, raw: Path, n
     t0 = time.time()
     r = run_packet(sch, routes, flows, slice_ns, n_slices, f"{stop_ms}ms", rlb=True, lowlat_cutoff=cutoff,
                    rlb_epsilon_ns=p.get("rlb_epsilon_ns"), seed=p["seed"], util_period_ns=p.get("util_period_ns", 1_000_000),
-                   workdir=work, timeout_s=12 * 3600, stoprotor=cfg_run)
+                   workdir=work, timeout_s=12 * 3600, stoprotor=cfg_run,
+                   stop_on_completion=p.get("stop_on_completion", False))
     wall = time.time() - t0
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
     r.fct.to_csv(raw / f"fct_{tag}.csv", index=False)
+    (raw / f"termination_{tag}.json").write_text(json.dumps(r.termination, indent=2) + "\n")
     if r.util is not None:
         r.util.to_csv(raw / f"util_{tag}.csv", index=False)
     if r.stops is not None:
@@ -187,6 +190,10 @@ def run_one(p: dict, name: str, cfg: dict | None, load, lcfg: dict, raw: Path, n
            "rlb_nacks": int(tot.get("rlb_nacks", 0)), "no_route": int(tot.no_route),
            "max_queue_bytes": float(r.racks.max_queue_bytes.astype(float).max())}
     c = r.controller or {}
+    row.update({"termination_reason": r.termination["reason"], "end_ms": r.termination["end_ms"],
+                "last_completion_ms": r.termination["last_completion_ms"],
+                "flows_unfinished": r.termination["flows_unfinished"],
+                "stop_on_completion": r.termination["stop_on_completion"]})
     row.update({"holds": c.get("holds", 0), "bumps": c.get("bumps", 0), "max_held": c.get("max_held", 0)})
     sb = c.get("slices_by_held", {})
     total = sum(sb.values()) or 1
@@ -283,6 +290,8 @@ def plot(p: dict, ps: pd.DataFrame, runs: pd.DataFrame, out: Path) -> None:
 def main_for(script_file: str) -> None:
     ap = argparse.ArgumentParser(description="StopRotor evaluation (docs/stoprotor-runbook.md)")
     ap.add_argument("--quick", action="store_true", help="small network (24 racks), short runs")
+    ap.add_argument("--stop-on-completion", action="store_true",
+                    help="end when all input flows finish; existing simulation limits remain safeguards")
     ap.add_argument("--tier", type=int, nargs="*", default=None, help="tiers to run (default: params 'tiers')")
     ap.add_argument("--configs", nargs="*", help="run only these configuration names")
     ap.add_argument("--loads", nargs="*", help="run only these loads")
@@ -293,6 +302,12 @@ def main_for(script_file: str) -> None:
     p, out = ex.load_params(script_file)
     if a.quick:
         p.update(p["quick"])
+    p["stop_on_completion"] = a.stop_on_completion
+    # Separate resume records/raw files from fixed-window runs and from the other network size.
+    # Never let a quick completion run cause a full completion run to be skipped.
+    if a.stop_on_completion:
+        out = out / ("completion-quick" if a.quick else "completion")
+        out.mkdir(parents=True, exist_ok=True)
     raw = out / "raw"
     raw.mkdir(exist_ok=True)
     configs = standard_configs(p)
@@ -339,5 +354,6 @@ def main_for(script_file: str) -> None:
     plot(p, ps, runs, out)
     with pd.option_context("display.width", 220, "display.max_columns", 30):
         cols = [c for c in ["config", "load", "flows_done", "flows", "bulk_mean_ms", "bulk_p99_ms", "lowlat_p99_ms",
+                            "flows_unfinished", "termination_reason", "end_ms",
                             "holds", "max_held", "frac_slices_held", "wall_min"] if c in runs.columns]
         print(runs[cols].round(3).to_string(index=False))

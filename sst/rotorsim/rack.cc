@@ -84,6 +84,13 @@ Rack::nowPs() const
 void
 Rack::setupPacketMode(SST::Params& params)
 {
+    stop_on_completion_ = params.find<bool>("stop_on_completion", false);
+    if ( stop_on_completion_ ) {
+        // SST's primary-component exit waits for ALL destination racks, across SST threads.
+        // Register/block in the constructor so empty racks cannot end simulation during setup.
+        registerAsPrimaryComponent();
+        primaryComponentDoNotEndSim();
+    }
     packet_mode_ = true;
     auto rateBps = [&](const char* key, const char* dflt) {
         SST::UnitAlgebra r = params.find<SST::UnitAlgebra>(key, dflt);
@@ -143,6 +150,7 @@ Rack::setupPacketMode(SST::Params& params)
             [this](int s) { return schedule_.upUntil(s, nowPs()); }, // incl. known holds (D19)
             [this](DataEvent* rep) { rlb_link_->send(rep); });
     }
+    engine_->onFlowComplete([this](uint64_t fid) { onFlowComplete(fid); });
     if ( tracing() ) engine_->enableTrace([this](const std::string& body) { trace(body); });
     if ( params.find<bool>("live_routing", false) ) {
         if ( slice_ps_ == 0 ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: live_routing needs slice\n", id_);
@@ -234,6 +242,9 @@ Rack::setup()
             long long src, dst, bytes, start_ns;
             if ( !(ss >> src >> dst >> bytes >> start_ns) ) continue; // blank/trailing lines
             const int64_t fid = id++;
+            // Match the existing source loader: intra-rack flows are not simulated. Count
+            // every inter-rack arrival, including future starts, at its destination rack.
+            if ( dst / hpr == id_ && src / hpr != id_ ) pending_receives_.insert(fid);
             if ( src / hpr != id_ ) continue;
             // Optional 5th column: application tag "bulk" / "lowlat" overrides the size classifier
             // (Opera Sec 4.2.2: applications may mark flows as bulk, e.g. the shuffle workload).
@@ -251,7 +262,20 @@ Rack::setup()
             engine_->addFlow(f);
         }
     }
-    if ( packet_mode_ ) engine_->start();
+    if ( packet_mode_ ) {
+        expected_flows_ = pending_receives_.size();
+        engine_->start();
+        if ( stop_on_completion_ && pending_receives_.empty() ) primaryComponentOKToEndSim();
+    }
+}
+
+void
+Rack::onFlowComplete(uint64_t flow_id)
+{
+    // Erasing the unique input ID makes duplicate completion notifications harmless.
+    if ( pending_receives_.erase(flow_id) == 0 ) return;
+    last_completion_ps_ = nowPs();
+    if ( stop_on_completion_ && pending_receives_.empty() ) primaryComponentOKToEndSim();
 }
 
 double
@@ -484,6 +508,11 @@ Rack::finish()
     if ( engine_ ) {
         engine_->writeOutputs(outdir_);
         getSimulationOutput().output("ROTORSIM-PKT rack %d: %s\n", id_, engine_->summary().c_str());
+        getSimulationOutput().output(
+            "ROTORSIM-END rack %d: expected=%" PRIu64 " completed=%" PRIu64 " end_ps=%" PRIu64
+            " last_completion_ps=%" PRIu64 " stop_on_completion=%d\n", id_, expected_flows_,
+            expected_flows_ - static_cast<uint64_t>(pending_receives_.size()), nowPs(), last_completion_ps_,
+            int(stop_on_completion_));
     }
     std::string from;
     for ( auto& [src, n] : probes_from_ )

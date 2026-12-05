@@ -437,6 +437,7 @@ PacketEngine::recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, uns
     std::snprintf(buf, sizeof buf, "FCT %d %d %" PRIu64 " %.9f %.9f hops %u", src, dst, bytes,
         (now_() - start_ps) * 1e-9, start_ps * 1e-9, hops);
     fct_lines_.emplace_back(buf);
+    if ( completion_ ) completion_(flow_id);
 }
 
 // ------------------------------------------------------------------------------- NDP

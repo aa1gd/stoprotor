@@ -845,3 +845,92 @@ Format:
   to `main`. README points to it.
 - Evidence: `run_all.py --list` (8 GB cap: 2 jobs, 1 for Websearch); `run_all.py --quick` end to
   end in about 2 minutes (best case: Opera 24.67 ms, policy 4 + changes 22.19 ms, −10%).
+
+## 2026-12-05 — P5.7: opt-in completion-based termination (feature branch, not merged)
+- Author/session: Isabel (Codex). Authorized implementation and unattended quick/automated
+  checks on `phase5/5.7-stop-on-completion`; no full evaluations, push, PR or merge.
+- Done:
+  - Destination racks track every input inter-rack flow ID, including future arrivals. The
+    receiver's existing FCT hook releases each rack's SST primary-component exit blocker
+    after its last delivery. Empty destination racks release during setup. Duplicate
+    notifications cannot decrement the outstanding count twice.
+  - Optional `--stop-on-completion` in the packet config, workload scripts and tier runner;
+    `run_packet(..., stop_on_completion=True)`. Fixed-duration operation remains the default,
+    and configured simulation limits, the wall-clock timeout, and whole-dwell holds are unchanged.
+  - Actual end/last-completion time, reason and unfinished counts in `PacketResult.termination`,
+    `termination.json`, raw sidecars and experiment summaries. Partial utilization bins carry
+    `duration_ms`. Delivery completion does not imply final ACK/control queues are empty.
+  - Separate `completion/` and `completion-quick/` output/resume paths; fixed/local results
+    are not overwritten or reused. The best-case gate rejects incomplete/non-finite results
+    and switch drops/no-route failures rather than comparing censored means.
+  - Runbook, PLAN support note and D22. No simulation model/policy scope changes.
+- Evidence (Windows Docker wrapper, SST 16.0.0, default 8 GB container cap):
+  - `.\scripts\dev.ps1 run python3 -m pytest -q tests/python/test_completion.py`: 8 passed
+    (final run 4.00 s). Covers mixed bulk/NDP with holds, raw completion counts, future arrivals,
+    an active unfinished flow, empty/intra-rack input, one/two-thread completion, metadata,
+    partial utilization bins, resume isolation and rejection of censored best-case results.
+    Completed-flow FCTs equal the standard one-thread fixed-duration reference.
+  - `.\scripts\dev.ps1 test`: `ALL TESTS PASSED`; 183 pytest tests (238.63 s), SST smoke,
+    authors' Opera/Clos/expander tiny-flow checks, RotorNet/Octave reference, C++ unit and SST
+    regression checks, 104 Node tests, and small experiment smoke checks (including a new
+    completion-mode elephant check). Cache-dependent Opera Fig 7/9 experiment smoke runs
+    were skipped by the existing script because `.cache/opera-sim-fig7` was absent.
+  - Isolated results root `/work/.cache/completion-check-TIRf9r`:
+    `python3 experiments/stoprotor/run_all.py --quick --stop-on-completion --jobs 1`.
+    All 30 configurations ran, plus connectivity. Fifteen elephant, five shuffle and five
+    Websearch configs delivered every flow and exited early; five Datamining configs reached
+    60 ms with 108/109 flows complete and correctly reported `time_limit`/one unfinished flow.
+    Best-case check passed: Opera 24.67 ms mean vs policy 4 22.19 ms. Their observed end times
+    were 25.904 and 22.743 ms instead of the 100 ms maximum.
+  - `git diff --check` clean; no tracked result changes. Existing `local-runs/` and `tmp/`
+    were left untouched. No full-scale evaluation was launched.
+- Limits/follow-up:
+  - Full-scale acceptance and partner review remain pending. No workload deadlines were extended.
+  - An exploratory fixed-duration two-thread reference returned no FCTs in this environment;
+    threaded completion is checked against the established one-thread reference instead.
+    Existing full-scale drivers use one SST thread; their separate `--jobs` parallelism is unchanged.
+
+## 2026-12-05 — P5.7: quick Datamining maximum increased to 200 ms
+- Author/session: Isabel (Codex). Requested a 200 ms quick limit and a rerun, leaving full
+  evaluation settings unchanged; no push, PR or merge.
+- Changed only the quick Datamining drain from 0.04 to 0.18 s. The arrival window stays
+  0.02 s, giving a 200 ms maximum. Full-scale loads, arrival/drain windows and configs are unchanged.
+- Evidence:
+  - Separate results root `/work/.cache/datamining-200ms-EVKEm5`:
+    `python3 experiments/stoprotor/datamining/run.py --quick --stop-on-completion --jobs 1`.
+  - All 11 quick configs (tiers 1 and 2) completed all 109 flows, with zero unfinished flows,
+    zero switch drops and zero no-route events. Every run ended with `all_flows_completed`.
+  - Observed simulation end times: 102.81–127.11 ms, below the 200 ms safeguard.
+    Opera ended at 114.21 ms; headline `sum-n1-w1+ha+hb` at 103.35 ms.
+  - The formerly unfinished flow is 100 MB, starting at 16.594 ms; its ideal serialization-only
+    lower-bound finish is 96.594 ms. The former 60 ms maximum could not accommodate it.
+  - Earlier local results remain intact. No full evaluations were launched. Parameter diff
+    confirms the full-scale settings are untouched; `git diff --check` passes.
+
+## 2026-12-05 — P5.7: full-run preparation and local source snapshot (no launch)
+- Author/session: Isabel (Codex). Explicitly requested the recommended full-run limits,
+  six serially prefetched inputs, a fresh results directory, a 24 GiB/five-job launch
+  command, and a local commit. Full runs, pushes, PRs and merges are not authorized here.
+- Done (D23):
+  - Datamining totals 2/2/3 s; Websearch 1.2/1.2/1.4 s; shuffle 200 ms; dense Tier 3 elephants
+    1.2 s. Tier 1 elephants remain 600 ms, quick Datamining 200 ms. Arrival windows, seeds,
+    classification and whole-dwell behavior are unchanged. The 30 MB Websearch controls
+    inherit the common 5% load's 1.2 s cap, with no new per-config timing mechanism.
+  - One serial `operasim.published(*paths)` call prefetched the three Datamining and three
+    Websearch flow files. Verified every file against its Git blob in reference commit
+    `c09861386c21b5f53cfa80e5dacbbe02483d4918`; recorded SHA-256 hashes too. Selected flow
+    counts are 4112/3854/4200 (Datamining), 4353/21270/43199 (Websearch).
+  - Created a fresh root `/work/local-runs/stoprotor-evaluation-20261205-v1`, with input and
+    parameter hashes in `manifest.json`, a no-simulation `run-list.txt`, and a PowerShell
+    command in `LAUNCH.md`. The command passes the results variable INTO the container,
+    selects Tier 1 only, five jobs and completion termination, and retains the elephant gate.
+    It is prepared text, not executed. The source commit is recorded in the local manifest
+    after the commit; existing local results/cache artifacts are preserved.
+- Validation:
+  - Exact proposed launch invocation with `--list` added: 24 GiB cap, 8 VM CPUs, five jobs
+    per workload; 45 runs listed (10 elephant, 5 shuffle, 15 Datamining, 15 Websearch).
+    No SST setup/simulation is performed by this listing path.
+  - Focused completion regression tests: 8 passed in 4.22 s. The previous automated suite
+    and bounded desktop benchmark evidence remain above; no C++/Python model changes were
+    introduced during launch preparation. `git diff --check` passes.
+- Pending: explicit full-run go-ahead. Nothing pushed, no PR opened, nothing merged.
