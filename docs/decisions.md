@@ -204,5 +204,20 @@ StopRotor didn't beat Opera (`docs/design/stoprotor.md` §6, §8; memo `docs/sto
     oversubscribed and the excess is requeued (`rlb_expired`). A NIC-aware version is the next
     step.
 - **Both are off by default,** so Opera and all earlier StopRotor results are unchanged. The
-  harness turns them on with `matrix.rlb_changes` and tags config names `+ha` / `+hb`, so
-  results with and without them never mix in one `runs.csv`.
+  harness turns them on per config with the name tags `+ha` / `+hb` (D21), so results with
+  and without them never mix in one `runs.csv`.
+
+## D21 (2026-12-04) — Full-scale run list: policy 4 with changes 1 + 2, named configs
+Godwin chose the slim run list after the small-scale comparison (memo `docs/stoprotor-memo.md`).
+- **Tier 1** is Opera, policy 4 (n = 1, w = 1) with changes 1 + 2 for both metrics, the naive
+  policy with the changes, and policy 4 without them: 4 StopRotor configs, 45 runs instead of
+  121. Tier 2 holds the w, n, bumping-off and X checks; Tier 3 the other elephant pairings.
+- **Why the grid was dropped:** in 84 small runs, `sum` and `max` were identical whenever
+  bumping was off (only one switch is due per slice, and with X = w = 0 both ask only whether
+  anything is queued); with bumping on they differed by small amounts in both directions.
+  Bumping off vs on had no consistent winner with the changes. Every naive setting except
+  `sum-n3-nobump+ha+hb` on one elephant per rack was slower than Opera.
+- **Configs are named, not generated:** `params.yaml` lists names per tier, and
+  `stopexp.parse_config` turns `<metric>-n<k>[-nobump][-X<size>][-w<w>][+ha][+hb]` into
+  options. What is listed is exactly what runs and what `runs.csv` calls it. `matrix` and
+  `matrix.rlb_changes` are gone.

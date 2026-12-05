@@ -181,8 +181,8 @@ them. Both are **off by default**, so Opera and the §6 results are unchanged.
 | `hold_aware` (change 1) | `Schedule::pairDelayed(a, b)` is true when every circuit joining racks a and b belongs to a held switch whose held matching is a different one. **Prevent:** RotorLB's phase 2 gives no room at a middle host for a final destination whose second hop is delayed. **Repair:** when a rack learns of a hold, and whenever a relayed packet arrives or is requeued, data whose second hop is delayed moves from the nonlocal to the local queue, so RotorLB relays it again over a rotating switch (a packet can then take 3 rack hops). Counter: `rlb_rerelayed`. | `schedule.cc`, `rlbMaster.cc` (phase 2), `rack.cc` (`onHold`), `packetEngine.cc` (`rlbUnstrand`, `rlbDeliver`, `rlbRequeue`) |
 | `held_boost` (change 2) | When RotorLB commits for a held circuit, a host may use up to the whole circuit (`u × max_pkts`, the NIC's capacity over the circuit's life) instead of `max_pkts` = 1/u. The rack pair's total stays at one circuit: stored relayed data first, then direct traffic shared by host, then two-hop proposals with what is left. The commit message carries a rate multiplier (`seq = u`), and the host sends those packets at full NIC rate. | `rlbMaster.cc` (phase 1), `rlbMasterComponent.cc`, `packetEngine.cc` (`onCommit`) |
 
-Set them per run as `stoprotor={"hold_aware": 1, "held_boost": 1}`, or for a whole experiment with
-`matrix.rlb_changes` in `params.yaml` (config names get `+ha`, `+hb`).
+Set them per run as `stoprotor={"hold_aware": 1, "held_boost": 1}`, or in the harness by adding
+`+ha` / `+hb` to a config name in `params.yaml` (`stopexp.parse_config`).
 
 **Result** (24 racks / u = 6; exactly one 20 MB elephant in each of the 22 racks that switch 2's
 matching 1 pairs; the hold starts when that matching comes up). Mean FCT, with the max in

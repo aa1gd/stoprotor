@@ -22,7 +22,7 @@
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
-| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.1, 5.3–5.6 coded and tested at small scale; 5.2's "beats Opera" criterion fails; 5.7 waits for Godwin) |
+| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.1, 5.3–5.6 coded and tested at small scale; 5.2's "beats Opera" criterion fails without 5.10's changes; 5.7's run list is set (D21) and waits for Godwin's go-ahead) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
@@ -727,25 +727,26 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   one run at a time (the estimate below predates the three elephant pairings).
 
 ### ☐ 5.7 Full-scale evaluation (Isabel's desktop; starts only after Godwin's go-ahead)
+- **Run list revised 2026-12-04 (Godwin; D21).** The small-scale results (memo
+  `docs/stoprotor-memo.md`) replaced the policies 1–2 grid with policy 4 and RotorLB changes
+  1 + 2 (5.10). The configs are listed by name in each `params.yaml`; `opera` runs in every
+  tier.
 - **Tier 1, the main results:**
-  - **Configs:**
-    - the Opera reference runs that are still missing (Websearch at 15 MB, and the contrived
-      workload);
-    - policies 1–2 with `metric` ∈ {sum, max} × n ∈ {1, 2, 3} and `preempt = on`: 6 configs;
-    - `preempt = off` for `metric` ∈ {sum, max} × n ∈ {1, 3}: 4 configs.
+  - **Configs:** `sum-n1-w1+ha+hb`, `max-n1-w1+ha+hb` (policy 4 with changes 1 + 2, the
+    headline); `sum-n1+ha+hb` (naive reference); `sum-n1-w1` (policy 4 without the changes).
   - **Workloads and loads:** Datamining 10, 25, 40%; Websearch 1, 5, 10%; shuffle; contrived
-    (f = 0.75, S = 100 MB).
+    `matching-1perrack-100MB` (one 100 MB elephant per rack, all on one matching) and
+    `host-f75-100MB`. 45 runs.
 - **Tier 2, the sweeps:**
-  - **Configs:**
-    - X ∈ {0.7 MB, 15 MB, 100 MB, 1 GB} × `metric` ∈ {sum, max} at the best n from Tier 1
-      (8 configs);
-    - w ∈ {0.5, 1, 2} × `metric` ∈ {sum, max} (6 configs).
-  - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle, contrived.
-- **Cost estimate,** from the Opera runs on an i7-1260P, one run at a time:
-  - **Tier 1:** about 2 h per config, so about 21 h including the reference runs.
-  - **Tier 2:** about 45 min per config, so about 10 h.
-  - **Running in parallel:** a desktop with more RAM can run several jobs at once.
-    Websearch at 10% needs about 3.7 GB per job.
+  - **Configs:** w ∈ {0.5, 2}, n = 2 (policy 4), n = 3 with bumping off, X = 15 MB, all with
+    changes 1 + 2; and `sum-n1` without them (the proposal's policy 1 as originally coded).
+  - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle,
+    `matching-1perrack-100MB`. 24 runs.
+- **Tier 3:** policy 4 + changes on the rack and all-hosts-on-one-matching elephant pairings;
+  Websearch at the paper's 30 MB cutoff. 6 runs.
+- **Cost estimate,** from the Opera runs on an i7-1260P: one run at a time, Tier 1 about 15 h,
+  Tier 2 about 7 h, Tier 3 about 2 h. With `--jobs 6` on a 32 GB desktop, about a quarter of
+  that (runbook §3). Websearch at 10% needs about 3.8 GB per job.
 - **Deliverables:**
   - `results/stoprotor/` and `docs/results/stoprotor.md`, comparing the StopRotor policies
     with Opera, plus the authors' published 3:1 Clos and u = 7 expander curves (Datamining,

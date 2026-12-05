@@ -814,3 +814,21 @@ Format:
   - The NIC-aware boost: 195,000 packets expire at the NIC, against a line-rate bound of
     about 17 ms.
   - Changes 3–5.
+
+## 2026-12-04 — P5.7 prep: slim full-scale run list; memo results (PR #26, open)
+- Author/session: Godwin (Claude Code). Godwin: "queue up your slimmer plan", and make the memo
+  clear about the decisions and about StopRotor with changes 1 + 2 vs Opera.
+- Done:
+  - Compared the leftover metric (`sum` vs `max`) and bumping on/off: 84 runs at 24 racks / u = 6
+    (`sum`/`max` × n ∈ {1, 3} × bumping, plus policy 4 per metric, each with and without
+    changes 1 + 2, on four elephant/shuffle workloads). `sum` = `max` exactly with bumping off;
+    no consistent winner otherwise; only policy 4 never loses badly.
+  - `params.yaml` now lists configs by name per tier (D21); `stopexp.parse_config`.
+    Tier 1: 45 runs, Tier 2: 24, Tier 3: 6 (was 121 + 56 + 2).
+  - Memo rewritten: Godwin's decisions, the run list, a results table vs Opera; runbook config
+    names, counts, and `--jobs 6` / `STOPROTOR_MEM=24g` / `.wslconfig` for a 32 GB desktop.
+  - PLAN 5.7 run list revised.
+- Evidence: `--list` for every workload and tier; quick Tier 1 elephant and shuffle runs (policy 4
+  + changes: 22.19 vs Opera 24.67 ms on one elephant per rack; no holds, equal to Opera, on
+  shuffle and random-partner elephants); full test suite.
+- Left over: nothing run at full scale; it waits for Godwin's go-ahead.
