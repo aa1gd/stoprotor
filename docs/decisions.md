@@ -161,3 +161,28 @@ stopped switches n (Godwin), both per slice in the simulator and in a standalone
 
 Three of these are flagged in the plan for Godwin to confirm when the code is reviewed: only
 bulk counts, remaining bytes rather than original sizes, and the `stopped_lowlat` default.
+
+## D19 (2026-12-04) — StopRotor implementation: whole-dwell holds, controller inside `RlbMaster`
+Design doc: `docs/design/stoprotor.md`. How Phase 5's design (D18) was built, and where it
+departs from the plan's wording:
+- **A stop is a hold of one whole dwell** (u slices), renewable at the next boundary. The
+  switch's timeline then shifts by whole dwells, so Opera's one-reconfiguration-per-slice
+  rotation is kept (two switches never reconfigure in the same slice) and RotorLB's commit
+  arithmetic is unchanged. Cost: a switch resumes up to one dwell after its traffic finishes,
+  not at that instant. A switch's state is a pure function of its hold list, so the switch,
+  the racks and the controller keep their own copies and compare them at the end of a run.
+- **The controller is part of `RlbMaster`,** not a separate `RotorController` component, and
+  the policies are parameters (`stop_policy = none | script | leftover`) rather than a `stop`
+  SubComponent. `RlbMaster` already has the global per-slice queue view and a once-per-slice
+  tick; a second component would only copy it. The policy logic is SST-free (`stopCore.cc`)
+  and unit-tested on its own.
+- **Bumping allows one bump in progress at a time,** so at most `max_stopped + 1` switches are
+  ever held (the bumped one for less than a dwell). Without that, a chain of bumps held every
+  switch.
+- **`waiting(s)` always counts relayed bytes as well as direct ones,** and the experiments
+  count it over all of s's other matchings (`wait_lookahead = 0`). Holds strand relayed data
+  whose second hop lies on the held switch's other matchings; policy 4 can only see that if
+  waiting includes it. `leftover_scope = all | direct` chooses what leftover counts.
+- **Racks switch to live BFS routing only after their first hold,** so NoStop runs are
+  bit-identical to `main` (checked on 300 Datamining-sized flows and in
+  `tests/python/test_stoprotor.py`).

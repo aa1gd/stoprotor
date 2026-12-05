@@ -750,3 +750,44 @@ Format:
   - Godwin's laptop runs small tests only.
   - Full-scale runs need a second go-ahead and run on Isabel's desktop.
 - No code changes.
+
+## 2026-12-04 — P5.1–5.6: StopRotor controller, four stop policies, harness (PR open; 5.2 not met)
+- Author/session: Godwin (Claude Code). Godwin: "good. merge pr. start coding."
+- Done (design: `docs/design/stoprotor.md`; D19; deviation #18):
+  - **5.1 holds:** `Schedule::addHold` keeps a switch on its matching for one more dwell; its
+    timeline shifts by whole dwells, so one switch reconfigures per slice. The controller runs
+    in `RlbMaster` after each slice's RotorLB decision and sends `ROTOR_HOLD` to the switch and
+    every rack (10 µs control latency). Racks switch to live BFS routing after their first
+    hold.
+  - **5.2–5.5 policies** (`stopCore.cc`, SST-free): eligible if leftover > 0, ≥ X and
+    ≥ w · waiting; ranked by leftover − w · waiting; at most n held; bumping on/off, with one
+    bump in progress at a time (≤ n + 1 held for under a dwell).
+  - **Connectivity:** per-slice mean/max hops and unreachable pairs of the live graph
+    (`slices.csv`, both `share` and `exclude`); per-packet hop histograms by switches held;
+    standalone sweep `experiments/stoprotor/connectivity/`.
+  - **5.6:** elephant (host, rack, one-matching pairings) and shuffle workloads;
+    `rotortools.stopexp` harness with tiers, `--jobs`, resumable `runs.csv`; scripts and
+    params for Datamining, Websearch, shuffle, elephant; `docs/stoprotor-runbook.md` for
+    Isabel.
+- Evidence:
+  - C++ unit tests: 38 checks in `test_stop_core.cc` (schedule with holds, live graph, every
+    policy rule).
+  - `tests/python/test_stoprotor.py` (11 tests): NoStop bit-identical to Opera and live routing
+    equal to the route files; scripted hold (reconfigurations drop by the number of holds,
+    ≤ 1 switch reconfiguring per slice, byte conservation, 0 drops/no-route/misrouted, racks
+    and switches agree; simulator hop statistics equal the Python replay); per-packet hops
+    equal live BFS; top-n cap, bumping, X and w invariants; exclude mode.
+  - NoStop also checked bit-identical to `main` in a worktree build (300 Datamining-sized
+    flows).
+  - Connectivity at 24 racks / u = 6: `share` stays at about 2.0 mean hops for n = 0–5;
+    `exclude` gives 2.1, 2.3, 2.9, 4.1 hops for n = 0–3, and 16% of pairs unreachable at n = 3.
+- **Finding: StopRotor has not beaten Opera at small scale.** One 20 MB flow on 8 racks: 24.9
+  (`sum`) / 24.5 ms (`max`) vs Opera 21.4 ms, so 5.2's FCT criterion fails. Elephants on one
+  matching (24 racks): 13.28 vs 11.50 ms. Shuffle: mean 2–3% lower, p99 11–26% higher. Cause:
+  a hold strands relayed RotorLB data whose second hop is on the held switch's other matchings,
+  and two-hop RotorLB already uses most of the capacity a long direct circuit would add. Policy
+  4 (w = 1, waiting over all other matchings) avoids the harmful holds and matches Opera.
+- Left over:
+  - Godwin decides whether to run 5.7 as planned or change the mechanism first.
+  - `STOPPED` in traces (proposed: move to 5.8).
+  - No full-scale run was made.

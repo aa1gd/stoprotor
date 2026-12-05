@@ -175,3 +175,8 @@ in the flow file), and `end_ns` (null = unfinished).
 
 - **StopRotor** (Phase 5): `switches[].state = "STOPPED"`, and switches may keep a
   `matching` across steps.
+  The simulator supports holds (`docs/design/stoprotor.md`), but packet traces don't record
+  them yet: Opera packet traces build `switches[]` from the static schedule
+  (`rotortools.trace._opera_steps`), so a run with holds would show the unshifted schedule.
+  Building steps from the held schedule (`rotortools.stopgraph.replay_holds`) and emitting
+  `STOPPED` is part of PLAN 5.8.
