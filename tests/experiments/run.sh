@@ -26,9 +26,9 @@ if [ -d .cache/opera-sim-fig7/Figure7_datamining ]; then   # authors' published 
 else
   echo "  opera fig7, fig9: SKIPPED (no .cache/opera-sim-fig7; run experiments/opera/fig7/run.py once to fetch)"
 fi
-echo "  stoprotor --quick (24 racks; opera, sum-n1, max-n3 per workload) + connectivity"
+echo "  stoprotor --quick (24 racks; opera, sum-n1-w1+ha+hb, sum-n3-nobump+ha+hb per workload) + connectivity"
 for wl in datamining websearch shuffle elephant; do
-  python3 experiments/stoprotor/$wl/run.py --quick --configs opera sum-n1 max-n3 > /dev/null
+  python3 experiments/stoprotor/$wl/run.py --quick --configs opera sum-n1-w1+ha+hb sum-n3-nobump+ha+hb > /dev/null
   test -s "$STOPROTOR_RESULTS_DIR/stoprotor/$wl/runs.csv" || { echo "EXPERIMENTS FAIL: missing stoprotor/$wl/runs.csv"; exit 1; }
 done
 python3 experiments/stoprotor/connectivity/run.py --quick > /dev/null

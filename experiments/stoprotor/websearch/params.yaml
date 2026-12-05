@@ -14,18 +14,12 @@ loads:
 extra_configs:
   opera-30MB: {tier: 3, cutoff_bytes: 30000000}
   sum-n1-30MB: {tier: 3, cutoff_bytes: 30000000, policy: leftover, metric: sum, max_stopped: 1, log: 1}
-matrix:
-  metrics: [sum, max]
-  n: [1, 2, 3]
-  n_nobump: [1, 3]
-  tier2_n: 1
-  X: [700000, 15000000, 100000000, 1000000000]
-  w: [0.5, 1, 2]
-  wait_lookahead: 0
-  rlb_changes: {hold_aware: 0, held_boost: 0}   # 1 = on for every StopRotor config (design doc §8; Godwin decides)
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
 quick:
   small: {racks: 24, switches: 6, seed: 2}
   rlb_epsilon_ns: null
   loads: {5: {window_s: 0.02, drain_s: 0.04}}
-  matrix: {metrics: [sum, max], n: [1, 3], n_nobump: [1], tier2_n: 1, X: [15000000], w: [1], wait_lookahead: 0}
   tiers: [1, 2, 3]

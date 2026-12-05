@@ -8,20 +8,16 @@ cutoff_bytes: 15000000
 rlb_epsilon_ns: 48800
 seed: 1
 tiers: [1]
-loads:
-  host-f75-100MB:     {pairing: host, frac: 0.75, size_bytes: 100000000, stop_ms: 600, tiers: [1, 2]}
-  rack-f100-100MB:    {pairing: rack, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [1]}
-  matching-f100-100MB: {pairing: matching, switch: 0, matching: 0, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [1]}
-  matching-1perrack-100MB: {pairing: matching, switch: 0, matching: 0, per_rack: 1, size_bytes: 100000000, stop_ms: 600, tiers: [1]}  # StopRotor's best case (design doc §8)
-matrix:
-  metrics: [sum, max]
-  n: [1, 2, 3]
-  n_nobump: [1, 3]
-  tier2_n: 1
-  X: [700000, 15000000, 100000000, 1000000000]
-  w: [0.5, 1, 2]
-  wait_lookahead: 0
-  rlb_changes: {hold_aware: 0, held_boost: 0}   # 1 = on for every StopRotor config (design doc §8; Godwin decides)
+loads:                          # `tiers`: which tiers run at this load
+  matching-1perrack-100MB: {pairing: matching, switch: 0, matching: 0, per_rack: 1, size_bytes: 100000000, stop_ms: 600, tiers: [1, 2]}  # StopRotor's best case (design doc §8)
+  host-f75-100MB:     {pairing: host, frac: 0.75, size_bytes: 100000000, stop_ms: 600, tiers: [1]}
+  rack-f100-100MB:    {pairing: rack, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [3]}
+  matching-f100-100MB: {pairing: matching, switch: 0, matching: 0, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [3]}
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+  tier3: [sum-n1-w1+ha+hb]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
 quick:
   small: {racks: 24, switches: 6, seed: 2}
   rlb_epsilon_ns: null
@@ -29,5 +25,4 @@ quick:
     host-f75-5MB:     {pairing: host, frac: 0.75, size_bytes: 5000000, stop_ms: 60}
     matching-f100-5MB: {pairing: matching, switch: 2, matching: 1, frac: 1.0, size_bytes: 5000000, stop_ms: 60}
     matching-1perrack-20MB: {pairing: matching, switch: 2, matching: 1, per_rack: 1, size_bytes: 20000000, stop_ms: 100}
-  matrix: {metrics: [sum, max], n: [1, 3], n_nobump: [1], tier2_n: 1, X: [15000000], w: [1], wait_lookahead: 0}
   tiers: [1, 2]

@@ -9,8 +9,8 @@ experiments/stoprotor/<workload>/run.py + params.yaml; they all call `main_for` 
 * `--quick`: a 24-rack, 6-switch Opera (our generator) with generated flows: seconds per run, for
   Godwin's laptop and the smoke tests.
 
-Configurations come from `standard_configs` (Tier 1: policies 1-2 incl. bumping off; Tier 2: the
-X and w sweeps), named like `sum-n2`, `max-n1-nobump`, `sum-n1-X100MB`, `max-n1-w0.5`. Results
+Configurations are listed by name per tier in params.yaml (`standard_configs`, `parse_config`),
+e.g. `sum-n1-w1+ha+hb` = policy 4 with RotorLB changes 1 and 2, `sum-n3-nobump`, `sum-n1-X15MB`. Results
 (resumable): results/stoprotor/<workload>/{runs.csv, per_size.csv, hops.csv, <workload>.png};
 raw FCT / stops / slices files under raw/ (gitignored).
 """
@@ -18,6 +18,7 @@ raw FCT / stops / slices files under raw/ (gitignored).
 from __future__ import annotations
 
 import argparse
+import re
 import resource
 import shutil
 import threading
@@ -42,37 +43,60 @@ X_LABELS = {700_000: "0.7MB", 15_000_000: "15MB", 100_000_000: "100MB", 1_000_00
 
 
 # --------------------------------------------------------------------------- configurations
-def standard_configs(p: dict) -> dict[str, tuple[int, dict | None]]:
-    """name -> (tier, run_packet `stoprotor` options or None for plain Opera). PLAN 5.7."""
-    m = p.get("matrix", {})
-    out: dict[str, tuple[int, dict | None]] = {"opera": (1, None)}
-    base = {"policy": "leftover", "log": 1}
-    for metric in m.get("metrics", ["sum", "max"]):
-        for n in m.get("n", [1, 2, 3]):
-            out[f"{metric}-n{n}"] = (1, dict(base, metric=metric, max_stopped=n, preempt=1))
-        for n in m.get("n_nobump", [1, 3]):
-            out[f"{metric}-n{n}-nobump"] = (1, dict(base, metric=metric, max_stopped=n, preempt=0))
-        n2 = m.get("tier2_n", 1)
-        for x in m.get("X", [700_000, 15_000_000, 100_000_000, 1_000_000_000]):
-            out[f"{metric}-n{n2}-X{X_LABELS.get(x, x)}"] = (2, dict(base, metric=metric, max_stopped=n2, min_leftover=x))
-        for w in m.get("w", [0.5, 1, 2]):
-            out[f"{metric}-n{n2}-w{w:g}"] = (2, dict(base, metric=metric, max_stopped=n2, wait_weight=w,
-                                                     wait_lookahead=m.get("wait_lookahead", 0)))
-    for name, cfg in (p.get("extra_configs") or {}).items():  # e.g. Websearch at the paper's 30 MB cutoff
+CHANGE_TAGS = {"hold_aware": "ha", "held_boost": "hb"}   # RotorLB changes for holds (design doc §8)
+
+
+def parse_config(name: str, wait_lookahead: int = 0) -> dict:
+    """run_packet `stoprotor` options from a configuration name (docs/stoprotor-runbook.md §1):
+
+        <metric>-n<k>[-nobump][-X<size>][-w<weight>][+ha][+hb]
+
+    metric = sum | max (leftover); n = most switches held; -nobump = bumping off (default on);
+    -X = min leftover (a size in X_LABELS, e.g. 15MB, or bytes); -w = wait weight (policy 4,
+    waiting over `wait_lookahead` other matchings, 0 = all); +ha / +hb = changes 1 / 2 (§8).
+    """
+    base, *tags = name.split("+")
+    metric, n, *rest = base.split("-")
+    if metric not in ("sum", "max") or not re.fullmatch(r"n\d+", n):
+        raise ValueError(f"bad StopRotor config name {name!r}")
+    cfg = {"policy": "leftover", "log": 1, "metric": metric, "max_stopped": int(n[1:]), "preempt": 1}
+    by_label = {v: k for k, v in X_LABELS.items()}
+    for part in rest:
+        if part == "nobump":
+            cfg["preempt"] = 0
+        elif part.startswith("X"):
+            cfg["min_leftover"] = by_label.get(part[1:]) or int(part[1:])
+        elif part.startswith("w"):
+            cfg.update(wait_weight=float(part[1:]), wait_lookahead=wait_lookahead)
+        else:
+            raise ValueError(f"bad part {part!r} in StopRotor config name {name!r}")
+    tag_keys = {t: k for k, t in CHANGE_TAGS.items()}
+    for t in tags:
+        if t not in tag_keys:
+            raise ValueError(f"bad tag +{t} in StopRotor config name {name!r} (known: {sorted(tag_keys)})")
+        cfg[tag_keys[t]] = 1
+    return cfg
+
+
+def standard_configs(p: dict) -> dict[str, tuple[set[int], dict | None]]:
+    """name -> (tiers, run_packet `stoprotor` options, or None for plain Opera). PLAN 5.7.
+
+    `configs` in params.yaml lists the StopRotor configuration names per tier (parse_config);
+    `opera` runs in every tier as the reference. `extra_configs` adds runs that need other
+    options (e.g. Websearch's 30 MB cutoff)."""
+    tiers_of: dict[str, set[int]] = {}
+    for tier, names in (p.get("configs") or {}).items():
+        t = int(str(tier).removeprefix("tier"))
+        for name in ["opera", *names]:
+            tiers_of.setdefault(name, set()).add(t)
+    out: dict[str, tuple[set[int], dict | None]] = {}
+    for name, ts in tiers_of.items():
+        out[name] = (ts, None if name == "opera" else parse_config(name, p.get("wait_lookahead", 0)))
+    for name, cfg in (p.get("extra_configs") or {}).items():
         cfg = dict(cfg)
-        out[name] = (int(cfg.pop("tier", 1)), cfg or None)
-    # RotorLB changes for holds (docs/design/stoprotor.md §8): applied to every StopRotor config,
-    # and named in it ("+ha" hold_aware, "+hb" held_boost) so runs with and without never mix.
-    ch = {k: int(v) for k, v in (m.get("rlb_changes") or {}).items() if int(v)}
-    if ch:
-        tag = "".join(f"+{t}" for k, t in CHANGE_TAGS.items() if k in ch)
-        out = {(name if cfg is None or cfg.get("policy", "none") == "none" else name + tag):
-               (tier, cfg if cfg is None or cfg.get("policy", "none") == "none" else dict(cfg, **ch))
-               for name, (tier, cfg) in out.items()}
+        t = cfg.pop("tier", 1)
+        out[name] = ({int(x) for x in t} if isinstance(t, list) else {int(t)}, cfg or None)
     return out
-
-
-CHANGE_TAGS = {"hold_aware": "ha", "held_boost": "hb"}
 
 
 # --------------------------------------------------------------------------- network and flows
@@ -215,14 +239,14 @@ def per_size_table(p: dict, raw: Path, runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def plot(p: dict, ps: pd.DataFrame, runs: pd.DataFrame, out: Path) -> None:
-    """Per load: 99th-percentile FCT vs flow size for Opera and the Tier 1 configs (n = 1..3 with
-    each metric); one bar panel of mean bulk FCT per config for all-bulk workloads."""
+    """Per load: 99th-percentile FCT vs flow size for Opera and the Tier 1 configs; one bar panel of mean bulk FCT per config for all-bulk workloads."""
     import matplotlib.pyplot as plt
     if ps.empty:
         return
     wl = p["workload"]
     loads = list(dict.fromkeys(runs.load.astype(str)))
-    show = [c for c in ["opera", "sum-n1", "max-n1", "sum-n3", "max-n3", "max-n1-nobump"] if c in set(runs.config)]
+    tier1 = [c for c, (ts, _) in standard_configs(p).items() if 1 in ts]
+    show = [c for c in tier1 if c in set(runs.config)][:1 + len(ex.SERIES)]
     colors = dict(zip(show, [ex.INK] + ex.SERIES))
     markers = dict(zip(show, ["o", "s", "^", "D", "v", "P"]))
     if wl in SIZES_CSV:
@@ -275,9 +299,10 @@ def main_for(script_file: str) -> None:
     tiers = set(a.tier or p.get("tiers", [1]))
     loads = {str(k): v for k, v in p["loads"].items()}
     # A load may restrict itself to some tiers (e.g. the Tier 2 sweeps run at one load only).
-    todo = [(name, cfg, load) for name, (tier, cfg) in configs.items() if tier in tiers
-            and (not a.configs or name in a.configs) for load in loads
-            if (not a.loads or load in a.loads) and tier in loads[load].get("tiers", [tier])]
+    # A run happens if some requested tier lists both the config and the load.
+    todo = [(name, cfg, load) for name, (ctiers, cfg) in configs.items()
+            if not a.configs or name in a.configs for load in loads
+            if (not a.loads or load in a.loads) and tiers & ctiers & set(loads[load].get("tiers", ctiers))]
     runs_csv = out / "runs.csv"
     runs = pd.read_csv(runs_csv) if runs_csv.exists() and (a.replot or not a.quick) else pd.DataFrame()
     if a.list:

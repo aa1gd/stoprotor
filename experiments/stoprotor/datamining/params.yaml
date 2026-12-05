@@ -10,18 +10,12 @@ loads:                          # load (%): window, drain; `tiers`: which tiers 
   10: {window_s: 0.4, drain_s: 0.6, tiers: [1]}
   25: {window_s: 0.15, drain_s: 0.6, tiers: [1, 2]}
   40: {window_s: 0.1, drain_s: 0.6, tiers: [1]}
-matrix:                         # rotortools.stopexp.standard_configs
-  metrics: [sum, max]           # leftover = sum of unfinished bytes | largest unfinished flow
-  n: [1, 2, 3]                  # Tier 1, bumping on
-  n_nobump: [1, 3]              # Tier 1, bumping off
-  tier2_n: 1                    # n for the X and w sweeps (set to Tier 1's best n before running Tier 2)
-  X: [700000, 15000000, 100000000, 1000000000]
-  w: [0.5, 1, 2]
-  wait_lookahead: 0             # 0 = all of a switch's other matchings
-  rlb_changes: {hold_aware: 0, held_boost: 0}   # 1 = on for every StopRotor config (design doc §8; Godwin decides)
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
 quick:                          # --quick: 24 racks / 6 switches, generated flows, seconds per run
   small: {racks: 24, switches: 6, seed: 2}
   rlb_epsilon_ns: null
   loads: {25: {window_s: 0.02, drain_s: 0.04}}
-  matrix: {metrics: [sum, max], n: [1, 3], n_nobump: [1], tier2_n: 1, X: [15000000], w: [1], wait_lookahead: 0}
   tiers: [1, 2]
