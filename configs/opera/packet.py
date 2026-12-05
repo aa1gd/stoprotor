@@ -48,6 +48,8 @@ p.add_argument("--min-rotating", type=int, default=3)
 p.add_argument("--allow-below-min-rotating", type=int, default=0)
 p.add_argument("--ctrl-latency-ns", type=int, default=10_000)
 p.add_argument("--stopped-lowlat", default="share", choices=["share", "exclude"])
+p.add_argument("--hold-aware", type=int, default=0, help="StopRotor change 1: RotorLB avoids/undoes stranding by holds")
+p.add_argument("--held-boost", type=int, default=0, help="StopRotor change 2: a host may fill a held circuit")
 p.add_argument("--script-switch", type=int, default=-1)
 p.add_argument("--script-from-ns", type=int, default=0)
 p.add_argument("--script-until-ns", type=int, default=0)
@@ -84,7 +86,8 @@ if a.rlb:
                       "allow_below_min_rotating": a.allow_below_min_rotating,
                       "ctrl_latency": f"{a.ctrl_latency_ns}ns", "script_switch": a.script_switch,
                       "script_from": f"{a.script_from_ns}ns", "script_until": f"{a.script_until_ns}ns",
-                      "outdir": a.outdir if (a.stop_log or a.stop_policy != "none") else ""})
+                      "outdir": a.outdir if (a.stop_log or a.stop_policy != "none") else "",
+                      "hold_aware": a.hold_aware, "held_boost": a.held_boost})
     if a.stop_policy != "none":
         for s, sw in enumerate(switches):
             sst.Link(f"ctl_s{s}").connect((master, f"switch{s}", "1ns"), (sw, "ctrl", "1ns"))
@@ -98,7 +101,7 @@ for r in range(sched.n_racks):
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
         "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
         "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns", "trace": a.trace,
-        "stopped_lowlat": a.stopped_lowlat, "live_routing": a.live_routing})
+        "stopped_lowlat": a.stopped_lowlat, "live_routing": a.live_routing, "hold_aware": a.hold_aware})
     if master is not None:
         sst.Link(f"r{r}_rlb").connect((rack, "rlb", "1ns"), (master, f"rack{r}", "1ns"))
     for s, sw in enumerate(switches):

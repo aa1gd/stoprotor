@@ -124,6 +124,7 @@ Rack::setupPacketMode(SST::Params& params)
     if ( sl != "share" && sl != "exclude" )
         getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: stopped_lowlat must be share or exclude\n", id_);
     exclude_held_ = sl == "exclude";
+    hold_aware_   = params.find<bool>("hold_aware", false);
     flow_file_         = params.find<std::string>("flow_file", "");
 
     timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
@@ -181,9 +182,22 @@ Rack::onHold(DataEvent* de)
         getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s\n", id_, e.what());
     }
     delete de;
-    if ( n_holds_rx_++ == 0 && slice_ps_ > 0 ) // (no-op if live_routing already set it)
-        engine_->setLiveRouting([this](int dst) { return liveRoute(dst); },
-            [this]() { return schedule_.numHeldAt(nowPs()); });
+    if ( n_holds_rx_++ == 0 ) {
+        if ( slice_ps_ > 0 ) // (no-op if live_routing already set it)
+            engine_->setLiveRouting([this](int dst) { return liveRoute(dst); },
+                [this]() { return schedule_.numHeldAt(nowPs()); });
+        if ( hold_aware_ )
+            engine_->setStrandCheck([this](int dst_rack) {
+                const uint64_t now = nowPs();
+                if ( now != held_t_ || n_holds_rx_ != held_n_ ) { // cache per instant and map version
+                    held_m_ = schedule_.heldMatchings(now);
+                    held_t_ = now;
+                    held_n_ = n_holds_rx_;
+                }
+                return dst_rack != id_ && schedule_.pairDelayed(id_, dst_rack, held_m_);
+            });
+    }
+    if ( hold_aware_ ) engine_->rlbUnstrand();
 }
 
 const std::vector<int32_t>*

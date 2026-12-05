@@ -133,6 +133,13 @@ Schedule::load(const std::string& path)
     }
     if ( nextTokens(in, tok, lineno) ) fail(path, lineno, "unexpected trailing content");
     sch.holds_.assign(sch.switches_.size(), {});
+    sch.pair_slots_.assign(static_cast<size_t>(sch.num_racks_) * sch.num_racks_, {});
+    for ( int s = 0; s < nsw; s++ )
+        for ( int m = 0; m < static_cast<int>(sch.switches_[s].matchings.size()); m++ ) {
+            const auto& peer = sch.switches_[s].matchings[m];
+            for ( int r = 0; r < sch.num_racks_; r++ )
+                if ( peer[r] >= 0 ) sch.pair_slots_[static_cast<size_t>(r) * sch.num_racks_ + peer[r]].emplace_back(s, m);
+        }
     return sch;
 }
 
@@ -227,6 +234,31 @@ Schedule::numHeldAt(uint64_t t_ps) const
     for ( int s = 0; s < numSwitches(); s++ )
         n += heldAt(s, t_ps) ? 1 : 0;
     return n;
+}
+
+std::vector<int>
+Schedule::heldMatchings(uint64_t t_ps) const
+{
+    std::vector<int> out(switches_.size(), -1);
+    if ( n_holds_ == 0 ) return out;
+    for ( int s = 0; s < numSwitches(); s++ ) {
+        if ( holds_[s].empty() ) continue;
+        const Phase p = phaseAt(s, t_ps);
+        const bool  held =
+            p.state == CircuitState::STOPPED || (p.state == CircuitState::ACTIVE && heldAt(s, p.end_ps));
+        if ( held ) out[s] = p.matching;
+    }
+    return out;
+}
+
+bool
+Schedule::pairDelayed(int a, int b, const std::vector<int>& held) const
+{
+    const auto& slots = pair_slots_.at(static_cast<size_t>(a) * num_racks_ + b);
+    if ( slots.empty() ) return false;
+    for ( auto [s, m] : slots )
+        if ( held[s] < 0 || held[s] == m ) return false; // a rotating switch, or the circuit is up
+    return true;
 }
 
 int

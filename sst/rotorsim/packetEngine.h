@@ -104,6 +104,12 @@ public:
     void enableTrace(TraceFn fn) { trace_ = std::move(fn); }
     // Once set, low-latency packets are routed from the live map instead of the route files.
     void setLiveRouting(RouteFn route, HeldFn held) { live_route_ = std::move(route); held_ = std::move(held); }
+    // StopRotor hold-aware RotorLB (change 1): `stranded(dst_rack)` is true if this rack's circuit to
+    // dst_rack is pushed back by a hold. Relayed (nonlocal) data for such a rack is moved to the
+    // local queue, so RotorLB relays it again over a circuit that still rotates.
+    using StrandFn = std::function<bool(int dst_rack)>;
+    void setStrandCheck(StrandFn f) { stranded_ = std::move(f); }
+    void rlbUnstrand(); // re-check every nonlocal queue (call after each hold)
     ~PacketEngine();
 
     void loadRoutes(const std::string& path);
@@ -234,6 +240,7 @@ private:
     TraceFn    trace_;
     RouteFn    live_route_;
     HeldFn     held_;
+    StrandFn   stranded_;
     std::map<std::pair<int, int>, uint64_t> hops_hist_; // (n_held, hops) -> low-latency data packets received
     CircuitEnd circuit_end_;
     ToMaster   to_master_;
@@ -241,7 +248,7 @@ private:
     std::unordered_map<int64_t, CommitSet> commits_;
     int64_t next_commit_ = 0;
     uint64_t rlb_sent_ = 0, rlb_nacks_ = 0, rlb_dummies_ = 0, rlb_stored_ = 0;
-    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0;
+    uint64_t rlb_in_ = 0, rlb_rx_ = 0, rlb_expired_ = 0, rlb_rerelayed_ = 0;
     std::vector<uint64_t> util_bytes_; // [period index] bytes put on this rack's host downlinks // packets queued at flow start / delivered to the final host
 
     struct RxFlow { uint64_t got = 0; };

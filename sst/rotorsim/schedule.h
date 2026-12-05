@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rotorsim {
@@ -71,10 +72,20 @@ public:
     bool     anyHolds() const { return n_holds_ > 0; }
     const std::vector<Hold>& holds(int s) const { return holds_.at(s); }
 
+    // ---- Hold-aware RotorLB (StopRotor change 1, docs/design/stoprotor.md §8)
+    // Per switch at time t: the matching it is held on (in a hold at t, or ACTIVE with a hold
+    // already scheduled to start at the end of its up time), else -1.
+    std::vector<int> heldMatchings(uint64_t t_ps) const;
+    // True if every circuit that connects racks a and b belongs to a held switch whose held
+    // matching is a different one: the pair's circuit is pushed back by the hold, so data waiting
+    // at a for b (RotorLB's second hop) would wait for the hold to end. `held` = heldMatchings(t).
+    bool pairDelayed(int a, int b, const std::vector<int>& held) const;
+
 private:
     int num_racks_ = 0;
     std::vector<SwitchSchedule> switches_;
     std::vector<std::vector<Hold>> holds_; // per switch, sorted, non-overlapping
+    std::vector<std::vector<std::pair<int, int>>> pair_slots_; // [a * N + b] -> (switch, matching) connecting a, b
     size_t n_holds_ = 0;
 };
 

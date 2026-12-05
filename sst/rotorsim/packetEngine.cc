@@ -686,6 +686,23 @@ PacketEngine::rlbPop(RlbHost& h, bool nonlocal, int queue, Run& out)
 }
 
 void
+PacketEngine::rlbUnstrand()
+{
+    if ( !stranded_ ) return;
+    for ( auto& h : rlb_ ) {
+        std::vector<int> moved;
+        for ( auto& [d, q] : h.nonlocal )
+            if ( q.pkts > 0 && stranded_(d / cfg_.hosts_per_rack) ) moved.push_back(d);
+        for ( int d : moved ) {
+            RlbQueue q = std::move(h.nonlocal[d]);
+            h.nonlocal.erase(d);
+            rlb_rerelayed_ += static_cast<uint64_t>(q.pkts);
+            for ( const Run& r : q.runs ) rlbPushBack(h, false, d, r);
+        }
+    }
+}
+
+void
 PacketEngine::rlbSliceTick()
 {
     // opera-sim RlbMaster reads every host's queue sizes at each slice start; we report them.
@@ -720,6 +737,9 @@ PacketEngine::onCommit(DataEvent* ev)
 {
     // vec = [uplink, then 5-tuples (local host, nonlocal, queue, pkts, dst_label)]
     const int uplink = static_cast<int>(ev->vec[0]);
+    // StopRotor held_boost: a held circuit's commitments may use the whole NIC (seq = u), so its
+    // send slots come u times as often and there are u times as many.
+    const uint64_t mult = ev->seq > 0 ? ev->seq : 1;
     std::map<int, std::vector<rlb::Commitment>> per_host;
     for ( size_t i = 1; i + 4 < ev->vec.size(); i += 5 )
         per_host[static_cast<int>(ev->vec[i])].push_back({ static_cast<int>(ev->vec[i + 1]),
@@ -731,7 +751,8 @@ PacketEngine::onCommit(DataEvent* ev)
     // (i + 1) * u * packet_time; each slot takes the queue with the earliest pending send time,
     // popping the packet *now*; a slot with nothing eligible stays empty (a dummy).
     const uint64_t pkt_ps  = txPs(cfg_.rlb_mss + cfg_.rlb_hdr, cfg_.host_Bps);
-    const uint64_t slot_ps = static_cast<uint64_t>(cfg_.n_uplinks) * pkt_ps;
+    const uint64_t slot_ps = static_cast<uint64_t>(cfg_.n_uplinks) * pkt_ps / mult;
+    const int      n_slots = cfg_.rlb_max_pkts * static_cast<int>(mult);
     for ( auto& [h, list] : per_host ) {
         std::vector<std::deque<uint64_t>> times(list.size());
         for ( size_t j = 0; j < list.size(); j++ ) {
@@ -742,7 +763,7 @@ PacketEngine::onCommit(DataEvent* ev)
         }
         CommitSet cs { uplink, h, {}, deadline };
         std::vector<uint64_t> send_at;
-        for ( int i = 0; i < cfg_.rlb_max_pkts; i++ ) {
+        for ( int i = 0; i < n_slots; i++ ) {
             const uint64_t slot_end = static_cast<uint64_t>(i + 1) * slot_ps;
             while ( true ) {
                 int      first = -1;
@@ -844,7 +865,11 @@ PacketEngine::rlbNack(DataEvent* pkt)
 void
 PacketEngine::rlbRequeue(DataEvent* pkt)
 {
-    const bool nonlocal = pkt->orig_src_host != pkt->src_host;
+    bool nonlocal = pkt->orig_src_host != pkt->src_host;
+    if ( nonlocal && stranded_ && stranded_(pkt->final_host / cfg_.hosts_per_rack) ) {
+        nonlocal = false;
+        rlb_rerelayed_++;
+    }
     rlbPushFront(rlb_[localHost(pkt->src_host)], nonlocal, pkt->final_host,
         Run { static_cast<int64_t>(pkt->flow_id), pkt->orig_src_host, pkt->final_host, pkt->flow_bytes,
               pkt->flow_start_ps, pkt->seq, 1 });
@@ -866,7 +891,9 @@ PacketEngine::rlbDeliver(DataEvent* pkt)
     else { // intermediate: store for its second hop (opera-sim: nonlocal queue of this host)
         rlb_stored_++;
         tracePkt("rlb_store", pkt);
-        rlbPushBack(rlb_[localHost(pkt->dst_host)], true, pkt->final_host,
+        const bool stuck = stranded_ && stranded_(pkt->final_host / cfg_.hosts_per_rack);
+        if ( stuck ) rlb_rerelayed_++;
+        rlbPushBack(rlb_[localHost(pkt->dst_host)], !stuck, pkt->final_host,
             Run { static_cast<int64_t>(pkt->flow_id), pkt->orig_src_host, pkt->final_host, pkt->flow_bytes,
                   pkt->flow_start_ps, pkt->seq, 1 });
     }
@@ -958,10 +985,10 @@ PacketEngine::summary() const
         " rtx_nack=%" PRIu64 " rtx_rto=%" PRIu64 " rto_events=%" PRIu64 " bounces=%" PRIu64 " bounce_rx=%" PRIu64
         " misrouted=%" PRIu64 " no_route=%" PRIu64 " max_queue_bytes=%.0f rlb_sent=%" PRIu64 " rlb_nacks=%" PRIu64
         " rlb_dummies=%" PRIu64 " rlb_stored=%" PRIu64 " rlb_in=%" PRIu64 " rlb_rx=%" PRIu64 " rlb_queued=%" PRIu64
-        " rlb_committed=%" PRIu64 " rlb_expired=%" PRIu64,
+        " rlb_committed=%" PRIu64 " rlb_expired=%" PRIu64 " rlb_rerelayed=%" PRIu64,
         pkts_tx_, pkts_rx_, pkts_fwd_, fct_lines_.size(), trims, hdrops, bdrops, acks_, nacks_, pulls_, rtx_nack_,
         rtx_rto_, rto_events_, bounces_, bounce_rx_, misrouted_, no_route_, maxq, rlb_sent_, rlb_nacks_, rlb_dummies_,
-        rlb_stored_, rlb_in_, rlb_rx_, queued, committed, rlb_expired_);
+        rlb_stored_, rlb_in_, rlb_rx_, queued, committed, rlb_expired_, rlb_rerelayed_);
     return buf;
 }
 

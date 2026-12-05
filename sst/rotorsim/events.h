@@ -57,7 +57,8 @@ public:
     // DATA with non-empty vec: second-hop delivery; vec[original src] = bytes.
     // RLB_REPORT / RLB_COMMIT: rack <-> RlbMaster control messages (Opera packet-mode RotorLB).
     // ROTOR_HOLD: controller -> switches and racks (StopRotor, D19): hold switch `via_rack` for one
-    // dwell starting at `seq` (ps).
+    // dwell starting at `seq` (ps). RLB_COMMIT: `seq` = send-rate multiplier for a held circuit
+    // (StopRotor held_boost; 0 = normal, 1/u of the NIC).
     enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT, RLB_INDIRECT,
                           RLB_REPORT, RLB_COMMIT, ROTOR_HOLD };
     enum TClass : uint8_t { LOWLAT = 0, BULK = 1 };

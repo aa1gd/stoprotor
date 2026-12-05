@@ -71,6 +71,8 @@ public:
         { "rlb_max_pkts", "Packet mode + RlbMaster: packet slots per host per circuit (opera-sim _max_pkts)", "0" },
         { "live_routing", "Test: route low-latency packets from the live map from t = 0 (else after the first hold)", "0" },
         { "stopped_lowlat", "StopRotor: share (held switches carry low-latency traffic) | exclude (bulk only)", "share" },
+        { "hold_aware", "StopRotor change 1: relayed RotorLB data whose second hop a hold pushes back is "
+                        "moved to the local queue and relayed again", "0" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
@@ -154,6 +156,10 @@ private:
     // StopRotor live routing (D19)
     uint64_t                      slice_ps_ = 0;
     bool                          exclude_held_ = false;
+    bool                          hold_aware_ = false;          // StopRotor change 1
+    std::vector<int>              held_m_;                      // heldMatchings cache
+    uint64_t                      held_t_ = ~0ull;
+    size_t                        held_n_ = 0;
     uint64_t                      route_T_ = UINT64_MAX;
     size_t                        route_holds_ = 0, n_holds_rx_ = 0;
     std::vector<std::vector<int32_t>> live_routes_;

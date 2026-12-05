@@ -63,7 +63,11 @@ public:
         { "script_from", "stop_policy=script: hold at boundaries at or after this time", "0ps" },
         { "script_until", "stop_policy=script: ... and before this time", "0ps" },
         { "outdir", "Write stops.csv (every decision) and slices.csv (per-slice hop counts) here", "" },
-        { "slice_stats", "1 = write slices.csv (live-graph hop counts per slice)", "1" })
+        { "slice_stats", "1 = write slices.csv (live-graph hop counts per slice)", "1" },
+        { "hold_aware", "StopRotor change 1: intermediates accept no relayed data whose second hop a hold "
+                        "pushes back (racks also re-relay stranded data; Rack param hold_aware)", "0" },
+        { "held_boost", "StopRotor change 2: on a held circuit a host may use the whole circuit, not 1/u of "
+                        "its NIC", "0" })
 
     SST_ELI_DOCUMENT_PORTS(
         { "rack%(racks)d", "Control link to Rack <n> (Rack port 'rlb')", { "rotorsim.DataEvent" } },
@@ -105,6 +109,9 @@ private:
     int      wait_lookahead_ = 1;
     bool     direct_only_ = false; // leftover_scope = direct
     bool     slice_stats_ = true;
+    bool     hold_aware_ = false, held_boost_ = false;
+    int      circuit_pkts_ = 0;
+    uint64_t boosted_commits_ = 0, delayed_rounds_ = 0;
     std::ofstream stops_csv_, slices_csv_;
     std::map<std::vector<int>, std::pair<HopStats, HopStats>> hop_cache_; // live-graph key -> (share, exclude)
     uint64_t n_holds_ = 0, n_bumps_ = 0, n_hold_rounds_ = 0;

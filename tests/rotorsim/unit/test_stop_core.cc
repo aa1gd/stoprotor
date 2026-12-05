@@ -85,6 +85,20 @@ testHolds()
     CHECK(sw.size() == 2, "after holding switch 0: both usable (share)");
     sw = sliceSwitches(t, 100 * US, 100 * US, true);
     CHECK(sw.size() == 1 && sw[0] == 1, "exclude: the held switch is reserved for bulk");
+    // Hold-aware RotorLB (change 1). Pairs: 0-1 on (sw0, m0) and (sw1, m1); 0-2 only on (sw0, m1);
+    // 0-3 only on (sw1, m0). Switch 0 is held on m0 from 190 us.
+    Schedule u = opera4();
+    auto hm = u.heldMatchings(100 * US);
+    CHECK(hm[0] == -1 && hm[1] == -1 && !u.pairDelayed(0, 2, hm), "no holds: nothing delayed");
+    u.addHold(0, 190 * US);
+    hm = u.heldMatchings(100 * US);
+    CHECK(hm[0] == 0 && hm[1] == -1, "heldMatchings: switch 0 counts as held on m0 once its hold is scheduled");
+    CHECK(u.pairDelayed(0, 2, hm) && u.pairDelayed(2, 0, hm), "0-2 (only on switch 0's other matching) is delayed");
+    CHECK(!u.pairDelayed(0, 1, hm) && !u.pairDelayed(0, 3, hm), "0-1 (up on the held matching), 0-3 (switch 1) are not");
+    hm = u.heldMatchings(300 * US);
+    CHECK(hm[0] == 0 && u.pairDelayed(0, 2, hm), "inside the hold: still delayed");
+    hm = u.heldMatchings(395 * US);
+    CHECK(hm[0] == -1 && !u.pairDelayed(0, 2, hm), "after the hold (reconfiguring): no longer delayed");
     auto r = bfsRoutes(sliceNeighbors(t, 200 * US, 100 * US, false), 0);
     // slice [200, 300): switch 0 held on matching 0 (0-1, 2-3); switch 1 reconfigures at 290 -> unusable.
     CHECK(r[1] == std::vector<int32_t> { 0 } && r[2].empty() && r[3].empty(),

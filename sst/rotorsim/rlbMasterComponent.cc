@@ -82,6 +82,9 @@ RlbMaster::RlbMaster(SST::ComponentId_t id, SST::Params& params) : SST::Componen
     direct_only_ = scope == "direct";
     ctrl_latency_ps_ = toPs(params.find<std::string>("ctrl_latency", "10us"));
     slice_stats_     = params.find<bool>("slice_stats", true);
+    hold_aware_      = params.find<bool>("hold_aware", false);
+    held_boost_      = params.find<bool>("held_boost", false);
+    circuit_pkts_    = u * max_pkts; // max_pkts = NIC / u over the circuit's life; a circuit = one NIC's rate
     const uint64_t r_ps = schedule_.sw(0).reconfig_ps;
     if ( sp.kind != stop::Kind::NONE && ctrl_latency_ps_ + 2000 >= tick_ps_ - r_ps ) // + 2 x 1 ns control links
         getSimulationOutput().fatal(CALL_INFO, 1,
@@ -169,7 +172,25 @@ RlbMaster::decideSwitch(int s, uint64_t now)
     std::vector<std::pair<int, int>> pairs;
     for ( int a = 0; a < n_racks_; a++ )
         if ( m[a] >= 0 ) pairs.emplace_back(a, m[a]); // both directions appear (a loops over all racks)
-    auto out = core_->decide(queues_, pairs);
+    rlb::DecideOpts   opts;
+    std::vector<char> delayed;
+    if ( hold_aware_ && schedule_.anyHolds() ) {
+        const std::vector<int> held = schedule_.heldMatchings(now);
+        if ( std::any_of(held.begin(), held.end(), [](int m) { return m >= 0; }) ) {
+            delayed.assign(static_cast<size_t>(n_racks_) * n_racks_, 0);
+            for ( int a = 0; a < n_racks_; a++ )
+                for ( int b = 0; b < n_racks_; b++ )
+                    if ( a != b ) delayed[static_cast<size_t>(a) * n_racks_ + b] = schedule_.pairDelayed(a, b, held);
+            opts.delayed = &delayed;
+            delayed_rounds_++;
+        }
+    }
+    if ( held_boost_ && p.state == CircuitState::STOPPED ) {
+        opts.boost        = true;
+        opts.circuit_pkts = circuit_pkts_;
+        boosted_commits_++;
+    }
+    auto out = core_->decide(queues_, pairs, opts);
     // Several switches in one tick (RotorNet): later switches see what earlier ones committed.
     for ( int h = 0; h < H_; h++ )
         for ( const auto& cm : out[h] ) {
@@ -185,6 +206,7 @@ RlbMaster::decideSwitch(int s, uint64_t now)
                     c         = new DataEvent();
                     c->kind   = DataEvent::RLB_COMMIT;
                     c->vec    = { static_cast<double>(s) };
+                    c->seq    = opts.boost ? static_cast<uint64_t>(schedule_.numSwitches()) : 0; // send-rate multiplier
                 }
                 c->vec.insert(c->vec.end(), { double(j), double(cm.nonlocal), double(cm.queue), double(cm.pkts), double(cm.dst_label) });
                 commitments_++;
@@ -340,6 +362,9 @@ void
 RlbMaster::finish()
 {
     getSimulationOutput().output("ROTORSIM rlbmaster: rounds=%" PRIu64 " commitments=%" PRIu64 "\n", rounds_, commitments_);
+    if ( hold_aware_ || held_boost_ )
+        getSimulationOutput().output("ROTORSIM rlbmaster: hold_aware_rounds=%" PRIu64 " boosted_rounds=%" PRIu64 "\n",
+                                     delayed_rounds_, boosted_commits_);
     if ( controller_ ) {
         std::string hist;
         for ( auto [n, c] : slices_with_held_ )
