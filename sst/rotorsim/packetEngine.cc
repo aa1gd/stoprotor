@@ -367,12 +367,24 @@ PacketEngine::forward(DataEvent* pkt)
     }
     if ( pkt->route.empty() ) { // first ToR: this slice's path (Opera Sec 4.3)
         const int k = sliceAt(now_());
-        if ( routes_.empty() || routes_[k][pkt->dst_rack].empty() ) {
-            no_route_++;
-            delete pkt;
-            return;
+        if ( live_route_ ) { // StopRotor: the live map (D19)
+            const std::vector<int32_t>* r = live_route_(pkt->dst_rack);
+            if ( !r || r->empty() ) {
+                no_route_++;
+                delete pkt;
+                return;
+            }
+            pkt->route  = *r;
+            pkt->n_held = static_cast<uint8_t>(held_());
         }
-        pkt->route     = routes_[k][pkt->dst_rack];
+        else {
+            if ( routes_.empty() || routes_[k][pkt->dst_rack].empty() ) {
+                no_route_++;
+                delete pkt;
+                return;
+            }
+            pkt->route = routes_[k][pkt->dst_rack];
+        }
         pkt->slice     = k;
         pkt->route_pos = 0;
     }
@@ -488,6 +500,7 @@ PacketEngine::ndpAtSink(DataEvent* pkt)
     }
     const uint64_t seq  = pkt->seq;
     const bool     data = pkt->kind == DataEvent::DATA;
+    if ( data ) hops_hist_[{ pkt->n_held, pkt->hops }]++;
     if ( data && !k.done ) {
         k.seen.insert(seq);
         const uint64_t npkts = (k.flow_bytes + k.pkt_payload - 1) / k.pkt_payload;
@@ -633,6 +646,7 @@ void
 PacketEngine::rlbPushBack(RlbHost& h, bool nonlocal, int queue, const Run& r)
 {
     RlbQueue& q = (nonlocal ? h.nonlocal : h.local)[queue];
+    q.per_flow[r.flow] += static_cast<int>(r.count);
     if ( !q.runs.empty() ) { // merge consecutive packets of the same flow (memory)
         Run& b = q.runs.back();
         if ( b.flow == r.flow && b.orig_src == r.orig_src && b.next_seq + uint64_t(b.count) * cfg_.rlb_mss == r.next_seq ) {
@@ -651,6 +665,7 @@ PacketEngine::rlbPushFront(RlbHost& h, bool nonlocal, int queue, const Run& r)
     RlbQueue& q = (nonlocal ? h.nonlocal : h.local)[queue];
     q.runs.push_front(r);
     q.pkts += static_cast<int>(r.count);
+    q.per_flow[r.flow] += static_cast<int>(r.count);
 }
 
 bool
@@ -663,6 +678,7 @@ PacketEngine::rlbPop(RlbHost& h, bool nonlocal, int queue, Run& out)
     Run&      r = q.runs.front();
     out         = r;
     out.count   = 1;
+    if ( --q.per_flow[r.flow] == 0 ) q.per_flow.erase(r.flow);
     r.next_seq += cfg_.rlb_mss;
     if ( --r.count == 0 ) q.runs.pop_front();
     if ( --q.pkts == 0 ) m.erase(it);
@@ -676,16 +692,25 @@ PacketEngine::rlbSliceTick()
     auto* rep     = new DataEvent();
     rep->kind     = DataEvent::RLB_REPORT;
     rep->src_rack = cfg_.rack_id;
+    // 6-tuples: local host, dst host, nonlocal pkts, local pkts, largest single flow in the nonlocal
+    // and in the local queue (pkts; the StopRotor controller's leftover_max, D18).
+    auto largest = [](const RlbQueue& q) {
+        int m = 0;
+        for ( const auto& [f, n] : q.per_flow ) m = std::max(m, n);
+        return m;
+    };
     for ( int h = 0; h < cfg_.hosts_per_rack; h++ ) {
-        std::map<int, std::pair<int, int>> sizes; // dst -> (nonlocal, local)
-        for ( auto& [d, q] : rlb_[h].nonlocal ) sizes[d].first = q.pkts;
-        for ( auto& [d, q] : rlb_[h].local ) sizes[d].second = q.pkts;
-        for ( auto& [d, nl] : sizes ) {
-            rep->vec.push_back(h);
-            rep->vec.push_back(d);
-            rep->vec.push_back(nl.first);
-            rep->vec.push_back(nl.second);
+        std::map<int, std::array<int, 4>> sizes; // dst -> (nonlocal, local, largest nonlocal, largest local)
+        for ( auto& [d, q] : rlb_[h].nonlocal ) {
+            sizes[d][0] = q.pkts;
+            sizes[d][2] = largest(q);
         }
+        for ( auto& [d, q] : rlb_[h].local ) {
+            sizes[d][1] = q.pkts;
+            sizes[d][3] = largest(q);
+        }
+        for ( auto& [d, v] : sizes )
+            rep->vec.insert(rep->vec.end(), { double(h), double(d), double(v[0]), double(v[1]), double(v[2]), double(v[3]) });
     }
     to_master_(rep);
 }
@@ -947,6 +972,11 @@ PacketEngine::writeOutputs(const std::string& outdir) const
     std::ofstream f(outdir + "/rack" + std::to_string(cfg_.rack_id) + "_fct.txt");
     for ( const auto& l : fct_lines_ )
         f << l << "\n";
+    if ( !hops_hist_.empty() ) { // "<switches held when routed> <rack hops> <low-latency data packets>"
+        std::ofstream hh(outdir + "/rack" + std::to_string(cfg_.rack_id) + "_hops.txt");
+        for ( const auto& [k, n] : hops_hist_ )
+            hh << k.first << " " << k.second << " " << n << "\n";
+    }
     if ( cfg_.util_period_ps ) { // "<period index> <bytes>" for periods with traffic
         std::ofstream u(outdir + "/rack" + std::to_string(cfg_.rack_id) + "_util.txt");
         for ( size_t i = 0; i < util_bytes_.size(); i++ )

@@ -1,4 +1,5 @@
 #include "rack.h"
+#include "liveRoutes.h"
 
 #include <sst/core/unitAlgebra.h>
 
@@ -118,6 +119,11 @@ Rack::setupPacketMode(SST::Params& params)
     cfg.util_period_ps = ps("util_period", "0ns");
     cfg.uplink_latency_ps = ps("uplink_latency", "250ns");
     cfg.rlb_max_pkts   = params.find<int>("rlb_max_pkts", 0);
+    slice_ps_          = cfg.slice_ps;
+    const std::string sl = params.find<std::string>("stopped_lowlat", "share");
+    if ( sl != "share" && sl != "exclude" )
+        getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: stopped_lowlat must be share or exclude\n", id_);
+    exclude_held_ = sl == "exclude";
     flow_file_         = params.find<std::string>("flow_file", "");
 
     timer_  = configureSelfLink("pkt_timer", getTimeConverter("1ps"),
@@ -133,13 +139,14 @@ Rack::setupPacketMode(SST::Params& params)
     if ( isPortConnected("rlb") ) { // Opera bulk transport via the RotorLB master
         rlb_link_ = configureLink("rlb", getTimeConverter("1ps"), new SST::Event::Handler<Rack, &Rack::handleRlb>(this));
         engine_->enableRlb(
-            [this](int s) {
-                Phase p = schedule_.phaseAt(s, nowPs());
-                return p.state == CircuitState::ACTIVE ? p.end_ps : uint64_t(0);
-            },
+            [this](int s) { return schedule_.upUntil(s, nowPs()); }, // incl. known holds (D19)
             [this](DataEvent* rep) { rlb_link_->send(rep); });
     }
     if ( tracing() ) engine_->enableTrace([this](const std::string& body) { trace(body); });
+    if ( params.find<bool>("live_routing", false) ) {
+        if ( slice_ps_ == 0 ) getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: live_routing needs slice\n", id_);
+        engine_->setLiveRouting([this](int dst) { return liveRoute(dst); }, [this]() { return schedule_.numHeldAt(nowPs()); });
+    }
     const std::string routes = params.find<std::string>("routes_file", "");
     if ( !routes.empty() ) {
         try {
@@ -154,7 +161,42 @@ Rack::setupPacketMode(SST::Params& params)
 void
 Rack::handleRlb(SST::Event* ev)
 {
-    engine_->onCommit(static_cast<DataEvent*>(ev));
+    auto* de = static_cast<DataEvent*>(ev);
+    if ( de->kind == DataEvent::ROTOR_HOLD ) onHold(de);
+    else engine_->onCommit(de);
+}
+
+void
+Rack::onHold(DataEvent* de)
+{
+    // StopRotor (D19): update our copy of the rotor map. The controller decides one slice ahead,
+    // so the hold always arrives before it starts. From now on, low-latency packets are routed
+    // from the live map (the static per-slice tables assume the unmodified schedule).
+    if ( de->seq <= nowPs() )
+        getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: hold of switch %d arrived late\n", id_, de->via_rack);
+    try {
+        schedule_.addHold(de->via_rack, de->seq);
+    }
+    catch ( const std::exception& e ) {
+        getSimulationOutput().fatal(CALL_INFO, 1, "Rack %d: %s\n", id_, e.what());
+    }
+    delete de;
+    if ( n_holds_rx_++ == 0 && slice_ps_ > 0 ) // (no-op if live_routing already set it)
+        engine_->setLiveRouting([this](int dst) { return liveRoute(dst); },
+            [this]() { return schedule_.numHeldAt(nowPs()); });
+}
+
+const std::vector<int32_t>*
+Rack::liveRoute(int dst)
+{
+    const uint64_t now = nowPs();
+    const uint64_t T   = now - now % slice_ps_;
+    if ( T != route_T_ || n_holds_rx_ != route_holds_ ) { // new slice, or the map changed
+        live_routes_ = bfsRoutes(sliceNeighbors(schedule_, T, slice_ps_, exclude_held_), id_);
+        route_T_     = T;
+        route_holds_ = n_holds_rx_;
+    }
+    return &live_routes_[dst];
 }
 
 void
@@ -290,7 +332,7 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
     // The notification left the switch at the start of the phase; check it against our own
     // schedule copy for that phase.
     Phase p           = schedule_.phaseAt(uplink, ce->until_ps - 1);
-    int   expect_peer = (p.state == CircuitState::ACTIVE) ? schedule_.sw(uplink).matchings[p.matching][id_] : -1;
+    int   expect_peer = isUp(p.state) ? schedule_.sw(uplink).matchings[p.matching][id_] : -1;
     if ( ce->switch_id != uplink || p.matching != ce->matching_index || p.state != ce->circuitState() ||
          expect_peer != ce->peer ) {
         n_mismatch_++;
@@ -302,7 +344,7 @@ Rack::onCircuit(CircuitEvent* ce, int uplink)
         getSimulationOutput().output("t=%" PRIu64 " ps  rack %d uplink %d: %s peer %d\n", nowPs(), id_, uplink,
             toString(ce->circuitState()), ce->peer);
 
-    const bool up = ce->circuitState() == CircuitState::ACTIVE && ce->peer >= 0;
+    const bool up = isUp(ce->circuitState()) && ce->peer >= 0;
     if ( up ) {
         n_circuits_up_++;
         stat_circuits_up_->addData(1);

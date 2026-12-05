@@ -69,6 +69,8 @@ public:
         { "uplink_latency", "Packet mode: ToR -> rotor switch propagation (must equal the SST link latency)", "250ns" },
         { "util_period", "Packet mode: write rack<n>_util.txt, bytes sent to hosts per period (0 = off)", "0ns" },
         { "rlb_max_pkts", "Packet mode + RlbMaster: packet slots per host per circuit (opera-sim _max_pkts)", "0" },
+        { "live_routing", "Test: route low-latency packets from the live map from t = 0 (else after the first hold)", "0" },
+        { "stopped_lowlat", "StopRotor: share (held switches carry low-latency traffic) | exclude (bulk only)", "share" },
         { "probes", "Skeleton test: send a PROBE on every circuit-up", "0" },
         { "late_probe", "Skeleton test: also send a probe timed to reach the switch during reconfiguration", "0" },
         { "verbose", "0 = quiet, 1 = log circuit changes and deliveries", "0" })
@@ -117,6 +119,8 @@ private:
     void handleTimer(SST::Event* ev);
     void handleRlb(SST::Event* ev);
     void writeOutputs();
+    void onHold(DataEvent* de);
+    const std::vector<int32_t>* liveRoute(int dst);
     void traceQueues(const char* type);
 
     int      id_ = 0;
@@ -147,6 +151,12 @@ private:
     std::string                   flow_file_;
     uint64_t                      lowlat_cutoff_ = 15'000'000;
     int                           hosts_per_rack_ = 6;
+    // StopRotor live routing (D19)
+    uint64_t                      slice_ps_ = 0;
+    bool                          exclude_held_ = false;
+    uint64_t                      route_T_ = UINT64_MAX;
+    size_t                        route_holds_ = 0, n_holds_rx_ = 0;
+    std::vector<std::vector<int32_t>> live_routes_;
 
     std::vector<double>              L_;
     std::vector<std::vector<double>> N_;

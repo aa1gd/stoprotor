@@ -17,6 +17,10 @@ echo "Opera packet-mode RotorLB master decisions:"
 g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/rlbInt.cc sst/rotorsim/rlbMaster.cc \
     tests/rotorsim/unit/test_rlb_master.cc -o "$unit/test_rlb_master"
 "$unit/test_rlb_master" | sed 's/^/  /'
+echo "StopRotor: schedule holds, live-map routing, stop policies (PLAN 5.1-5.5):"
+g++ -std=c++17 -O2 -Wall -Wextra -Isst/rotorsim sst/rotorsim/schedule.cc sst/rotorsim/stopCore.cc sst/rotorsim/liveRoutes.cc \
+    tests/rotorsim/unit/test_stop_core.cc -o "$unit/test_stop_core"
+"$unit/test_stop_core" | sed 's/^/  /'
 run() { sst --add-lib-path=sst/rotorsim/build configs/test/rotor_smoke.py --model-options="$*" 2>&1; }
 
 python3 - "$(run configs/test/two_rack.sched 350us 1)" "$(run configs/test/four_rack.sched 600us 0)" \

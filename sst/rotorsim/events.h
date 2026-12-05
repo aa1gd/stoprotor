@@ -2,6 +2,8 @@
 #ifndef ROTORSIM_EVENTS_H
 #define ROTORSIM_EVENTS_H
 
+#include "circuitState.h"
+
 #include <sst/core/event.h>
 
 #include <cstdint>
@@ -9,14 +11,6 @@
 
 namespace rotorsim {
 
-// State of one rotor switch (and therefore of all of its circuits).
-enum class CircuitState : uint8_t {
-    ACTIVE        = 0, // circuits up; traffic passes
-    RECONFIGURING = 1, // moving to the next matching; traffic is dropped
-    STOPPED       = 2, // StopRotor (Phase 5): held on the current matching; traffic passes
-};
-
-const char* toString(CircuitState s);
 
 // Switch -> rack notification sent on every state change of the switch.
 class CircuitEvent : public SST::Event
@@ -62,8 +56,10 @@ public:
     // RLB_INDIRECT: first hop of two-hop traffic; vec[final dst] = bytes.
     // DATA with non-empty vec: second-hop delivery; vec[original src] = bytes.
     // RLB_REPORT / RLB_COMMIT: rack <-> RlbMaster control messages (Opera packet-mode RotorLB).
+    // ROTOR_HOLD: controller -> switches and racks (StopRotor, D19): hold switch `via_rack` for one
+    // dwell starting at `seq` (ps).
     enum Kind : uint8_t { PROBE = 0, DATA, HEADER, PULL, ACK, NACK, RLB_OFFER, RLB_ACCEPT, RLB_INDIRECT,
-                          RLB_REPORT, RLB_COMMIT };
+                          RLB_REPORT, RLB_COMMIT, ROTOR_HOLD };
     enum TClass : uint8_t { LOWLAT = 0, BULK = 1 };
 
     DataEvent() = default;
@@ -98,6 +94,7 @@ public:
     int32_t  final_host     = -1; // Opera bulk (RotorLB): final destination; dst_host = this hop's host
     int32_t  orig_src_host  = -1; // Opera bulk: original source host (for FCT records)
     uint64_t deadline_ps    = 0;  // Opera bulk: end of the circuit this packet was committed to
+    uint8_t  n_held         = 0;  // StopRotor: switches held when the first ToR routed this packet
 
     SST::Event* clone() override { return new DataEvent(*this); }
 
@@ -128,6 +125,7 @@ public:
         SST_SER(final_host);
         SST_SER(orig_src_host);
         SST_SER(deadline_ps);
+        SST_SER(n_held);
     }
     ImplementSerializable(rotorsim::DataEvent);
 };
