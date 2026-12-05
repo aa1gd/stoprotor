@@ -186,3 +186,23 @@ departs from the plan's wording:
 - **Racks switch to live BFS routing only after their first hold,** so NoStop runs are
   bit-identical to `main` (checked on 300 Datamining-sized flows and in
   `tests/python/test_stoprotor.py`).
+
+## D20 (2026-12-04) — RotorLB changes for holds: `hold_aware` and `held_boost` (off by default)
+Godwin asked for changes 1 and 2 of the five proposed after the small-scale finding that
+StopRotor didn't beat Opera (`docs/design/stoprotor.md` §6, §8; memo `docs/stoprotor-memo.md`).
+- **`hold_aware`:**
+  - It both *prevents* stranding (RotorLB phase 2 gives no room at a middle host for
+    destinations whose second hop is delayed by a hold) and *repairs* it (stranded relayed
+    data moves to the rack's local queue and is relayed again).
+  - Repair is needed because a hold can be decided after the data was relayed.
+  - Re-relayed packets may take 3 rack hops. That is accepted: the alternative is waiting for
+    the hold to end, which may be never.
+- **`held_boost`:**
+  - On a held circuit, a host may use the whole circuit (u × `max_pkts`), with the rack pair
+    still limited to one circuit, and the host sends those packets at full NIC rate.
+  - The host's commitments on its other circuits are not reduced yet, so its NIC is
+    oversubscribed and the excess is requeued (`rlb_expired`). A NIC-aware version is the next
+    step.
+- **Both are off by default,** so Opera and all earlier StopRotor results are unchanged. The
+  harness turns them on with `matrix.rlb_changes` and tags config names `+ha` / `+hb`, so
+  results with and without them never mix in one `runs.csv`.

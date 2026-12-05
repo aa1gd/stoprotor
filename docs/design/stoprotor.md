@@ -148,7 +148,8 @@ through an intermediate rack waits there for that rack's circuit to the destinat
 that circuit is on one of the held switch's *other* matchings, it is delayed by every hold.
 `leftover_scope = direct` was tried and does not help. Policy 4 with w = 1 and waiting
 counted over all of the switch's other matchings declines exactly these holds and matches
-Opera (35.3 ms vs 35.4 ms on 20 MB elephants), but no setting has yet beaten it.
+Opera (35.3 ms vs 35.4 ms on 20 MB elephants), but no setting beats it with plain RotorLB. With
+the RotorLB changes of §8, policy 4 does (10% on one elephant per rack).
 
 This is the investigation PLAN 5.6 asks for before any full-scale run. Whether to proceed to
 5.7 as planned, or first change the mechanism (e.g. proposal step 4: fill a held switch's
@@ -168,3 +169,42 @@ circuits with relayed data first), is Godwin's call.
 - **Trace output:** the trace format reserves `STOPPED` (`docs/trace-format.md`), but Opera
   packet traces still draw the static schedule, so they don't show holds. That is part of 5.8
   (optional visualizer scenario); the trace schema version is unchanged.
+
+## 8. RotorLB changes for holds (changes 1 and 2; Godwin, 2026-12-04)
+
+The §6 investigation found two reasons a hold can't help: data relayed through a middle rack gets
+stranded, and a host may put only 1/u of its NIC on any circuit, held or not. Two options fix
+them. Both are **off by default**, so Opera and the §6 results are unchanged.
+
+| Option | What it does | Where |
+|---|---|---|
+| `hold_aware` (change 1) | `Schedule::pairDelayed(a, b)` is true when every circuit joining racks a and b belongs to a held switch whose held matching is a different one. **Prevent:** RotorLB's phase 2 gives no room at a middle host for a final destination whose second hop is delayed. **Repair:** when a rack learns of a hold, and whenever a relayed packet arrives or is requeued, data whose second hop is delayed moves from the nonlocal to the local queue, so RotorLB relays it again over a rotating switch (a packet can then take 3 rack hops). Counter: `rlb_rerelayed`. | `schedule.cc`, `rlbMaster.cc` (phase 2), `rack.cc` (`onHold`), `packetEngine.cc` (`rlbUnstrand`, `rlbDeliver`, `rlbRequeue`) |
+| `held_boost` (change 2) | When RotorLB commits for a held circuit, a host may use up to the whole circuit (`u × max_pkts`, the NIC's capacity over the circuit's life) instead of `max_pkts` = 1/u. The rack pair's total stays at one circuit: stored relayed data first, then direct traffic shared by host, then two-hop proposals with what is left. The commit message carries a rate multiplier (`seq = u`), and the host sends those packets at full NIC rate. | `rlbMaster.cc` (phase 1), `rlbMasterComponent.cc`, `packetEngine.cc` (`onCommit`) |
+
+Set them per run as `stoprotor={"hold_aware": 1, "held_boost": 1}`, or for a whole experiment with
+`matrix.rlb_changes` in `params.yaml` (config names get `+ha`, `+hb`).
+
+**Result** (24 racks / u = 6; exactly one 20 MB elephant in each of the 22 racks that switch 2's
+matching 1 pairs; the hold starts when that matching comes up). Mean FCT, with the max in
+brackets:
+
+| Config | No changes | Change 1 only | Changes 1 + 2 |
+|---|---|---|---|
+| Opera | 24.45 (26.11) ms | — | — |
+| Hold that matching for the whole run | **no flow finishes** (8,420 packets stuck) | 26.19 ms | 22.09 (22.57) ms |
+| Policy 4 (`sum`, w = 1, all other matchings) | 26.41 ms | 26.33 ms | **21.96 (22.54) ms: 10% below Opera, max 14% below** |
+| `sum-n1` (naive) | 26.82 ms | 33.58 ms | 28.64 ms |
+
+- Change 1 removes stranding but doesn't speed anything up by itself; change 2 makes the speed-up.
+- Policy 4 is needed: the naive policy holds whichever switch is due, so each hold strands data
+  and change 1 re-relays it, again and again (`rlb_rerelayed` 114,000–124,000).
+- With 6 elephants per rack (capacity-bound, §6), changes 1 + 2 give 1–2% (policy 4: 34.97 vs
+  35.23 ms).
+- **Not yet at the bound.** Line rate would give about 17 ms. 47% of bytes are still relayed,
+  and 195,000 packets expire at the NIC: the boosted commitment runs at full rate while RotorLB
+  keeps committing the same host's 1/u share on the other u − 1 circuits, so the NIC is
+  oversubscribed about 2× and the extra is requeued. The next step is a NIC-aware boost: while a
+  host has a boosted commitment, reduce its capacity on the other circuits by the same amount.
+
+Tests: `test_rlb_master.cc` (boost caps, hold-aware acceptance, 300 random boosted cases),
+`test_stop_core.cc` (`pairDelayed`), `test_hold_aware_and_held_boost_one_elephant_per_rack`.

@@ -772,6 +772,20 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 - **Proposal step 4:** an anticipatory RotorLB fills the idle circuits of a stopped switch
   with other large flows.
 
+### ☐ 5.10 RotorLB changes for holds (added 2026-12-04, Godwin; D20)
+The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.md`):
+1. ☑ `hold_aware`: no relaying through a rack whose second hop a hold delays, and re-relaying of
+   stranded data.
+2. ☑ `held_boost`: a host may fill a held circuit. ☐ Follow-up: make it NIC-aware.
+3. ☐ Policy 4: waiting counts only stranded relayed data; leftover capped at one dwell of the
+   circuit; a maximum hold length.
+4. ☐ The held circuit carries other racks' traffic (= 5.9 step 4).
+5. ☐ Test where two hops are expensive: one elephant per rack plus background load. The load
+   `matching-1perrack-100MB` is added.
+- **Accept when:** one elephant per rack on one matching (24 racks), with policy 4, beats Opera's
+  mean FCT. **Met with 1 + 2:** 21.96 vs 24.45 ms
+  (`test_hold_aware_and_held_boost_one_elephant_per_rack`).
+
 ---
 
 ## Phase 6 — Presentation and paper

@@ -791,3 +791,26 @@ Format:
   - Godwin decides whether to run 5.7 as planned or change the mechanism first.
   - `STOPPED` in traces (proposed: move to 5.8).
   - No full-scale run was made.
+
+## 2026-12-04 — P5.10: RotorLB changes 1 and 2 for holds; memo for Isabel (PR #26, open)
+- Author/session: Godwin (Claude Code). Godwin: "implement changes 1 and 2 and rerun the 1 elephant
+  per rack case"; asked for a concise memo of the proposed changes and the decisions so far.
+- Done:
+  - `hold_aware` (prevent and repair stranding) and `held_boost` (fill a held circuit). Both off
+    by default (D20, design doc §8).
+  - `elephant_flows(per_rack=)` and the load `matching-1perrack-100MB`.
+  - `matrix.rlb_changes` in the harness, which tags config names `+ha` / `+hb`.
+  - `docs/stoprotor-memo.md` for Isabel.
+  - PLAN step 5.10.
+- Evidence (24 racks, one 20 MB elephant in each of 22 racks on one matching):
+  - Opera 24.45 ms mean.
+  - Holding that matching all run: no flow finishes; 26.19 ms with change 1; 22.09 ms with
+    changes 1 + 2.
+  - Policy 4 with changes 1 + 2: **21.96 ms (10% faster), max 22.54 vs 26.11 ms**.
+  - The naive policy gets worse with the changes (28.6–33.6 ms), from repeated re-relaying.
+  - 6 elephants per rack: 1–2% faster.
+  - Unit tests: boost caps, hold-aware acceptance, 300 random boosted cases, `pairDelayed`.
+- Left over:
+  - The NIC-aware boost: 195,000 packets expire at the NIC, against a line-rate bound of
+    about 17 ms.
+  - Changes 3–5.

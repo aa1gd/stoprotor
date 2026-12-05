@@ -1,7 +1,7 @@
 # StopRotor runbook: full-scale runs (PLAN 5.7)
 
 For Isabel's desktop. **Don't start Tier 1 until Godwin gives the go-ahead** (PLAN Phase 5).
-Design: `docs/design/stoprotor.md`.
+Read `docs/stoprotor-memo.md` first (decisions and status). Design: `docs/design/stoprotor.md`.
 
 Every command below is shown for Windows (`.\scripts\dev.ps1`) and Linux (`scripts/dev.sh`).
 They are otherwise identical. All runs happen in the container; nothing needs to be installed
@@ -31,7 +31,7 @@ Each workload has a script and a parameter file:
 | Datamining (authors' Fig 7 flow files, 15 MB cutoff) | `experiments/stoprotor/datamining/run.py` | 10, 25, 40% |
 | Websearch (authors' Fig 9 flow files, 15 MB cutoff; Tier 3 checks the paper's 30 MB) | `experiments/stoprotor/websearch/run.py` | 1, 5, 10% |
 | Shuffle (authors' Fig 8 file, all bulk) | `experiments/stoprotor/shuffle/run.py` | 100 KB |
-| Contrived elephants (100 MB per host; host, rack and one-matching pairings) | `experiments/stoprotor/elephant/run.py` | `host-f75-100MB`, `rack-f100-100MB`, `matching-f100-100MB` |
+| Contrived elephants (100 MB per host; host, rack and one-matching pairings) | `experiments/stoprotor/elephant/run.py` | `host-f75-100MB`, `rack-f100-100MB`, `matching-f100-100MB`, `matching-1perrack-100MB` (StopRotor's best case) |
 | Connectivity (graph analysis only, no SST; ~1 min) | `experiments/stoprotor/connectivity/run.py` | — |
 
 A **configuration** is a policy setting; its name says what it is:
@@ -55,7 +55,7 @@ List the exact runs before starting (fast, runs nothing):
 scripts/dev.sh run python3 experiments/stoprotor/datamining/run.py --tier 1 --list
 ```
 
-Run counts: **Tier 1** 110 runs (Datamining 33, Websearch 33, shuffle 11, elephant 33).
+Run counts: **Tier 1** 121 runs (Datamining 33, Websearch 33, shuffle 11, elephant 44).
 **Tier 2** 56 runs (14 per workload). **Tier 3** 2 runs.
 
 ## 2. Running
@@ -76,6 +76,9 @@ Options:
   Rerunning the same command skips runs already in it, so a crash or Ctrl-C loses only the
   runs in progress.
 - `--replot` rebuilds tables and plots from `runs.csv` and the raw files without simulating.
+- **RotorLB changes for holds** (memo, design doc §8): `rlb_changes: {hold_aware: 1, held_boost: 1}`
+  under `matrix:` in `params.yaml` turns them on for every StopRotor config and adds `+ha+hb` to
+  its name. Godwin decides whether they are on before you start.
 - Tier 2 uses `tier2_n` from `params.yaml` (default 1). After Tier 1, set it to the best n
   (ask Godwin) before running Tier 2.
 
@@ -99,8 +102,8 @@ run of the same workload and load; the elephant figure is an estimate.
 | Shuffle | ~5 min | ~1.6 GB |
 | Elephant (100 MB, one pairing) | ~20 min (estimate) | ~2 GB (estimate) |
 
-That is about 3.2 h per configuration for Tier 1 (10 runs each), so, one run at a time:
-**Tier 1 (110 runs) about 35 h; Tier 2 (56 runs) about 16 h; Tier 3 about 40 min.** With
+That is about 3.5 h per configuration for Tier 1 (11 runs each), so, one run at a time:
+**Tier 1 (121 runs) about 39 h; Tier 2 (56 runs) about 16 h; Tier 3 about 40 min.** With
 `--jobs 3`, divide by about 3.
 
 - **`STOPROTOR_MEM`** caps the whole container, so it must cover all `--jobs` runs together:
