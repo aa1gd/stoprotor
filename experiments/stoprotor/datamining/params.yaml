@@ -1,0 +1,26 @@
+# StopRotor on Datamining (PLAN 5.7). Full scale = the authors' Fig 7 flow files and 108-rack topology,
+# the first window_s of arrivals then drain_s more (as in experiments/opera/fig7, deviation #14).
+workload: datamining
+opera_flows: "Figure7_datamining/opera/traffic_gen/flows_{load}percLoad_10sec_648hosts.htsim"
+cutoff_bytes: 15000000          # Opera's bulk cutoff (Sec 5.1)
+rlb_epsilon_ns: 48800
+seed: 1
+tiers: [1]
+loads:                          # load (%): window, drain; `tiers`: which tiers run at this load
+  10: {window_s: 0.4, drain_s: 0.6, tiers: [1]}
+  25: {window_s: 0.15, drain_s: 0.6, tiers: [1, 2]}
+  40: {window_s: 0.1, drain_s: 0.6, tiers: [1]}
+matrix:                         # rotortools.stopexp.standard_configs
+  metrics: [sum, max]           # leftover = sum of unfinished bytes | largest unfinished flow
+  n: [1, 2, 3]                  # Tier 1, bumping on
+  n_nobump: [1, 3]              # Tier 1, bumping off
+  tier2_n: 1                    # n for the X and w sweeps (set to Tier 1's best n before running Tier 2)
+  X: [700000, 15000000, 100000000, 1000000000]
+  w: [0.5, 1, 2]
+  wait_lookahead: 0             # 0 = all of a switch's other matchings
+quick:                          # --quick: 24 racks / 6 switches, generated flows, seconds per run
+  small: {racks: 24, switches: 6, seed: 2}
+  rlb_epsilon_ns: null
+  loads: {25: {window_s: 0.02, drain_s: 0.04}}
+  matrix: {metrics: [sum, max], n: [1, 3], n_nobump: [1], tier2_n: 1, X: [15000000], w: [1], wait_lookahead: 0}
+  tiers: [1, 2]

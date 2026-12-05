@@ -136,6 +136,69 @@ def generate_flows(cdf: FlowSizeCDF, n_racks: int, hosts_per_rack: int, load: fl
     })
 
 
+def elephant_flows(n_racks: int, hosts_per_rack: int, frac: float, size_bytes: int, seed: int,
+                   pairing: str = "host", matching: list[int] | None = None, start_ns: int = 0) -> pd.DataFrame:
+    """StopRotor's contrived workload (PLAN 5.6; Godwin: "a majority of servers are sending large
+    consistent flows to another server"). A fraction `frac` of hosts (chosen at random) each send one
+    flow of `size_bytes`, tagged bulk, to a fixed partner host in another rack, all at `start_ns`.
+
+    pairing:
+      * "host": partners from a random host derangement across racks.
+      * "rack": a random rack derangement; host i of rack A sends to host i of rack perm[A], so
+        demand is concentrated on N rack pairs.
+      * "matching": like "rack", but the rack pairs are those of `matching` (peer list of one
+        switch matching, -1 = idle): the best case for StopRotor, where holding one switch on that
+        matching gives every hot rack pair a direct circuit.
+    Every receiver gets at most one elephant, so the network core, not a receiver's downlink, is
+    the bottleneck. Seeded and deterministic. Columns: src, dst, size_bytes, start_ns, bulk."""
+    if not 0 < frac <= 1:
+        raise ValueError("frac must be in (0, 1]")
+    rng = np.random.default_rng(seed)
+    n_hosts = n_racks * hosts_per_rack
+    if pairing == "matching":
+        if matching is None or len(matching) != n_racks:
+            raise ValueError("pairing='matching' needs the matching's peer list")
+        peer = np.asarray(matching)
+        hosts = np.array([h for h in range(n_hosts) if peer[h // hosts_per_rack] >= 0])
+    else:
+        hosts = np.arange(n_hosts)
+    senders = np.sort(rng.choice(hosts, size=max(1, int(round(frac * len(hosts)))), replace=False))
+    local = senders % hosts_per_rack
+    if pairing == "host":
+        # A random host derangement across racks: every receiver gets at most one elephant.
+        while True:
+            perm = rng.permutation(n_hosts)
+            if not np.any(perm // hosts_per_rack == np.arange(n_hosts) // hosts_per_rack):
+                break
+        dst = perm[senders]
+    elif pairing in ("rack", "matching"):
+        if pairing == "rack":
+            rperm = rng.permutation(n_racks)
+            while np.any(rperm == np.arange(n_racks)):
+                rperm = rng.permutation(n_racks)
+        else:
+            rperm = peer
+        dst = rperm[senders // hosts_per_rack] * hosts_per_rack + local  # host i of A -> host i of B
+    else:
+        raise ValueError(f"unknown pairing {pairing!r} (host | rack | matching)")
+    return pd.DataFrame({"src": senders.astype(np.int64), "dst": dst.astype(np.int64),
+                         "size_bytes": np.int64(size_bytes), "start_ns": np.int64(start_ns), "bulk": True})
+
+
+def shuffle_flows(n_racks: int, hosts_per_rack: int, size_bytes: int = 100_000, spread_ns: int = 0,
+                  seed: int = 1) -> pd.DataFrame:
+    """All-to-all shuffle (Opera Fig 8): every host sends `size_bytes` (tagged bulk) to every host
+    in other racks, starting together (or uniformly over `spread_ns`)."""
+    rng = np.random.default_rng(seed)
+    n = n_racks * hosts_per_rack
+    src, dst = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    keep = (src // hosts_per_rack) != (dst // hosts_per_rack)
+    src, dst = src[keep], dst[keep]
+    start = rng.integers(0, spread_ns, len(src)) if spread_ns else np.zeros(len(src), dtype=np.int64)
+    return pd.DataFrame({"src": src.astype(np.int64), "dst": dst.astype(np.int64), "size_bytes": np.int64(size_bytes),
+                         "start_ns": start.astype(np.int64), "bulk": True})
+
+
 def offered_load(flows: pd.DataFrame, n_hosts: int, duration_s: float,
                  link_rate_bps: float = LINK_RATE_BPS) -> float:
     """Realized load: total bytes / (duration * aggregate host-link capacity)."""
