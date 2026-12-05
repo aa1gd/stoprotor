@@ -5,7 +5,7 @@ details behind everything here: `docs/design/stoprotor.md`.
 
 ## Where things stand
 
-- The code for PLAN 5.1–5.6 and 5.10 is in PR #26, still open for Godwin's review.
+- Everything is on `main` (PR #26, merged 2026-12-05). Clone and run: runbook "Quick start".
 - **Godwin has decided what runs at full scale.** It is already set in each
   `experiments/stoprotor/*/params.yaml` (next two sections), so you don't edit anything.
 - **Nothing has been run at full scale yet.** Start when Godwin says his preliminary small runs
@@ -34,7 +34,8 @@ details behind everything here: `docs/design/stoprotor.md`.
 | **2** | `sum-n1-w0.5+ha+hb`, `sum-n1-w2+ha+hb`, `sum-n2-w1+ha+hb`, `sum-n3-nobump+ha+hb`, `sum-n1-X15MB+ha+hb`, `sum-n1` | Datamining 25%, Websearch 5%, shuffle, elephant `matching-1perrack-100MB` | 24 | ~7 h | ~2 h |
 | **3** | `sum-n1-w1+ha+hb`; Websearch's 30 MB check | elephant `rack-f100-100MB`, `matching-f100-100MB`; Websearch 5% | 6 | ~2 h | ~40 min |
 
-Was 121 + 56 runs (~55 h). Order and commands: runbook §2. Elephant first: if policy 4 doesn't
+Was 121 + 56 runs (~55 h). One command per tier, `experiments/stoprotor/run_all.py` (runbook
+§2); it picks the number of parallel runs and checks the elephant best case for you. Elephant first: if policy 4 doesn't
 beat Opera on `matching-1perrack-100MB`, stop and tell Godwin.
 
 ## Small-scale results: StopRotor with changes 1 + 2 vs Opera

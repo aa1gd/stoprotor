@@ -10,6 +10,9 @@ Opera's always-available multi-hop expander paths. See the [proposal](docs/paper
 - **Plan & progress:** [`PLAN.md`](PLAN.md)
 - **Progress log:** [`docs/progress-log.md`](docs/progress-log.md)
 - **Working conventions (for humans and Claude):** [`CLAUDE.md`](CLAUDE.md)
+- **Running the full-scale StopRotor simulations (Isabel):** read
+  [`docs/stoprotor-memo.md`](docs/stoprotor-memo.md), then follow the "Quick start" in
+  [`docs/stoprotor-runbook.md`](docs/stoprotor-runbook.md).
 
 ## Setup
 

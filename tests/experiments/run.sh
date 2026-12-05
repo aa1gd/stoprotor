@@ -31,6 +31,7 @@ for wl in datamining websearch shuffle elephant; do
   python3 experiments/stoprotor/$wl/run.py --quick --configs opera sum-n1-w1+ha+hb sum-n3-nobump+ha+hb > /dev/null
   test -s "$STOPROTOR_RESULTS_DIR/stoprotor/$wl/runs.csv" || { echo "EXPERIMENTS FAIL: missing stoprotor/$wl/runs.csv"; exit 1; }
 done
+python3 experiments/stoprotor/run_all.py --list > /dev/null
 python3 experiments/stoprotor/connectivity/run.py --quick > /dev/null
 for f in stoprotor/datamining/datamining.png stoprotor/elephant/elephant.png stoprotor/connectivity/hops_vs_n.png \
          opera/fig4/fig4.png rotornet/fig8a/fig8a.png rotornet/fig9_fig11/fig9a.png rotornet/fig9_fig11/fig11b.png rotornet/fig8bc/fig8b.png; do

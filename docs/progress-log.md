@@ -832,3 +832,16 @@ Format:
   + changes: 22.19 vs Opera 24.67 ms on one elephant per rack; no holds, equal to Opera, on
   shuffle and random-partner elephants); full test suite.
 - Left over: nothing run at full scale; it waits for Godwin's go-ahead.
+
+## 2026-12-05 — PR #26 merged to `main` at Godwin's request; one-command runner
+- Author/session: Godwin (Claude Code). Godwin: "put it on main and make it easy for isabel to
+  just clone and run".
+- Merged PR #26 although 5.2's "beats Opera" criterion fails without 5.10's changes and the PR
+  changes PLAN 5.7's scope: Godwin decided both, explicitly.
+- `experiments/stoprotor/run_all.py`: every workload of a tier in the runbook's order; picks
+  parallel runs from the container's memory cap and the CPU (6 at 24 GB, 5 for Websearch);
+  stops after the elephant workload if policy 4 doesn't beat Opera in its best case.
+- Runbook: a clone-to-results quick start, one command per tier, and results committed straight
+  to `main`. README points to it.
+- Evidence: `run_all.py --list` (8 GB cap: 2 jobs, 1 for Websearch); `run_all.py --quick` end to
+  end in about 2 minutes (best case: Opera 24.67 ms, policy 4 + changes 22.19 ms, −10%).
