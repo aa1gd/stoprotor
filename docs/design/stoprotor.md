@@ -135,7 +135,12 @@ StopRotor has **not** beaten Opera in any small-scale case so far:
 - one 20 MB flow, 8 racks: Opera 21.4 ms; naive `sum` 24.9 ms, `max` 24.5 ms;
 - contrived elephants on one matching (24 racks, 5 MB per host): Opera 11.50 ms mean,
   naive `sum` n = 1 13.28 ms;
-- shuffle (24 racks): mean bulk FCT 2–3% lower, but p99 11–26% higher.
+- shuffle (24 racks, all 11 quick configs): mean FCT from 5% lower (`sum-n1-X15MB`) to 2%
+  higher (`-nobump`), but p99 3–28% higher in every config that holds;
+- elephants, all quick configs: the best is `sum-n1-X15MB` with host pairing, 0.7% lower mean
+  (12.49 vs 12.58 ms); every config with n = 3 or bumping off is 21–40% slower;
+- Datamining and Websearch at quick scale have no bulk flow that completes (or none at all), so
+  they only exercise the mechanics: low-latency p99 is within 1% of Opera's.
 
 Why: RotorLB's two-hop routing already uses nearly all of the network's two-hop capacity, so
 a long direct circuit adds little. Worse, a hold breaks RotorLB's delivery bound: data relayed

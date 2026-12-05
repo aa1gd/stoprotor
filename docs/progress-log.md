@@ -783,7 +783,7 @@ Format:
     `exclude` gives 2.1, 2.3, 2.9, 4.1 hops for n = 0–3, and 16% of pairs unreachable at n = 3.
 - **Finding: StopRotor has not beaten Opera at small scale.** One 20 MB flow on 8 racks: 24.9
   (`sum`) / 24.5 ms (`max`) vs Opera 21.4 ms, so 5.2's FCT criterion fails. Elephants on one
-  matching (24 racks): 13.28 vs 11.50 ms. Shuffle: mean 2–3% lower, p99 11–26% higher. Cause:
+  matching (24 racks): 13.28 vs 11.50 ms. Shuffle (all quick configs): mean between 5% lower and 2% higher, p99 3–28% higher. Cause:
   a hold strands relayed RotorLB data whose second hop is on the held switch's other matchings,
   and two-hop RotorLB already uses most of the capacity a long direct circuit would add. Policy
   4 (w = 1, waiting over all other matchings) avoids the harmful holds and matches Opera.
