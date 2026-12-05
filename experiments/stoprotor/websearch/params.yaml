@@ -1,0 +1,25 @@
+# StopRotor on Websearch (PLAN 5.7). The authors' Fig 9 flow files (1 s of arrivals). The paper's
+# 30 MB cutoff makes every flow low-latency, so StopRotor never stops; the main runs use 15 MB
+# (2.8% of flows, 34% of bytes are bulk). Tier 3 = the 30 MB check (StopRotor must equal Opera).
+workload: websearch
+opera_flows: "Figure9_websearch/opera/traffic_gen/flows_{load}percLLload_1sec_648hosts.htsim"
+cutoff_bytes: 15000000
+rlb_epsilon_ns: 48800
+seed: 1
+tiers: [1]
+loads:
+  1:  {window_s: 1.0, drain_s: 0.1, tiers: [1]}
+  5:  {window_s: 1.0, drain_s: 0.1, tiers: [1, 2, 3]}
+  10: {window_s: 1.0, drain_s: 0.2, tiers: [1]}
+extra_configs:
+  opera-30MB: {tier: 3, cutoff_bytes: 30000000}
+  sum-n1-30MB: {tier: 3, cutoff_bytes: 30000000, policy: leftover, metric: sum, max_stopped: 1, log: 1}
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
+quick:
+  small: {racks: 24, switches: 6, seed: 2}
+  rlb_epsilon_ns: null
+  loads: {5: {window_s: 0.02, drain_s: 0.04}}
+  tiers: [1, 2, 3]

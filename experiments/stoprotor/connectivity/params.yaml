@@ -1,0 +1,8 @@
+# StopRotor connectivity (PLAN 5.3): mean low-latency hop count vs the number of stopped rotors n,
+# on the authors' 108-rack, 6-switch Opera topology. For each n, `samples` random sets of stopped
+# switches, each frozen on a random matching; every slice of a cycle. stopped_lowlat = share keeps
+# stopped circuits in the low-latency graph; exclude reserves them for bulk.
+n_values: [0, 1, 2, 3, 4, 5]
+samples: 20
+seed: 1
+quick: {small: {racks: 24, switches: 6, seed: 2}, samples: 3}

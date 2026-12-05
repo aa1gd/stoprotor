@@ -132,6 +132,14 @@ Schedule::load(const std::string& path)
         sch.switches_.push_back(std::move(sw));
     }
     if ( nextTokens(in, tok, lineno) ) fail(path, lineno, "unexpected trailing content");
+    sch.holds_.assign(sch.switches_.size(), {});
+    sch.pair_slots_.assign(static_cast<size_t>(sch.num_racks_) * sch.num_racks_, {});
+    for ( int s = 0; s < nsw; s++ )
+        for ( int m = 0; m < static_cast<int>(sch.switches_[s].matchings.size()); m++ ) {
+            const auto& peer = sch.switches_[s].matchings[m];
+            for ( int r = 0; r < sch.num_racks_; r++ )
+                if ( peer[r] >= 0 ) sch.pair_slots_[static_cast<size_t>(r) * sch.num_racks_ + peer[r]].emplace_back(s, m);
+        }
     return sch;
 }
 
@@ -140,7 +148,27 @@ Schedule::phaseAt(int s, uint64_t t_ps) const
 {
     const SwitchSchedule& sw = switches_.at(s);
     const int64_t D   = static_cast<int64_t>(sw.dwell_ps);
-    const int64_t rel = static_cast<int64_t>(t_ps) - sw.offset_ps;
+
+    // Holds (D19): inside one -> STOPPED on the held matching; after k completed holds the
+    // timeline is shifted by k * D.
+    int64_t shift = 0;
+    if ( !holds_.empty() && !holds_[s].empty() ) {
+        const auto& H  = holds_[s];
+        auto        it = std::upper_bound(H.begin(), H.end(), t_ps,
+                   [](uint64_t t, const Hold& h) { return t < h.start_ps; }); // first hold starting after t
+        const size_t before = static_cast<size_t>(it - H.begin());               // holds starting <= t
+        if ( before > 0 && t_ps < H[before - 1].start_ps + sw.dwell_ps ) {
+            Phase p;
+            p.matching = H[before - 1].matching;
+            p.state    = CircuitState::STOPPED;
+            p.start_ps = H[before - 1].start_ps;
+            p.end_ps   = H[before - 1].start_ps + sw.dwell_ps;
+            return p;
+        }
+        shift = static_cast<int64_t>(before) * D;
+    }
+
+    const int64_t rel = static_cast<int64_t>(t_ps) - sw.offset_ps - shift;
     const int64_t q   = floorDiv(rel, D);
     const int64_t pos = rel - q * D;
     const int64_t k   = static_cast<int64_t>(sw.matchings.size());
@@ -162,11 +190,82 @@ Schedule::phaseAt(int s, uint64_t t_ps) const
     return p;
 }
 
+void
+Schedule::addHold(int s, uint64_t start_ps)
+{
+    if ( start_ps == 0 ) throw std::runtime_error("hold of switch " + std::to_string(s) + " at t = 0");
+    auto& H = holds_.at(s);
+    if ( !H.empty() && start_ps < H.back().start_ps + switches_.at(s).dwell_ps )
+        throw std::runtime_error("hold of switch " + std::to_string(s) + " at " + std::to_string(start_ps) +
+                                 " ps overlaps or precedes an earlier hold");
+    const Phase p = phaseAt(s, start_ps - 1);
+    if ( !isUp(p.state) || p.end_ps != start_ps )
+        throw std::runtime_error("hold of switch " + std::to_string(s) + " at " + std::to_string(start_ps) +
+                                 " ps is not at the end of an up phase");
+    H.push_back(Hold { start_ps, p.matching });
+    n_holds_++;
+}
+
+uint64_t
+Schedule::upUntil(int s, uint64_t t_ps) const
+{
+    const Phase p = phaseAt(s, t_ps);
+    if ( !isUp(p.state) ) return 0;
+    uint64_t    end = p.end_ps;
+    const auto& H   = holds_.at(s);
+    auto        it  = std::lower_bound(H.begin(), H.end(), end, [](const Hold& h, uint64_t t) { return h.start_ps < t; });
+    while ( it != H.end() && it->start_ps == end ) {
+        end += switches_.at(s).dwell_ps;
+        ++it;
+    }
+    return end;
+}
+
+bool
+Schedule::heldAt(int s, uint64_t t_ps) const
+{
+    return holds_.at(s).empty() ? false : phaseAt(s, t_ps).state == CircuitState::STOPPED;
+}
+
+int
+Schedule::numHeldAt(uint64_t t_ps) const
+{
+    int n = 0;
+    for ( int s = 0; s < numSwitches(); s++ )
+        n += heldAt(s, t_ps) ? 1 : 0;
+    return n;
+}
+
+std::vector<int>
+Schedule::heldMatchings(uint64_t t_ps) const
+{
+    std::vector<int> out(switches_.size(), -1);
+    if ( n_holds_ == 0 ) return out;
+    for ( int s = 0; s < numSwitches(); s++ ) {
+        if ( holds_[s].empty() ) continue;
+        const Phase p = phaseAt(s, t_ps);
+        const bool  held =
+            p.state == CircuitState::STOPPED || (p.state == CircuitState::ACTIVE && heldAt(s, p.end_ps));
+        if ( held ) out[s] = p.matching;
+    }
+    return out;
+}
+
+bool
+Schedule::pairDelayed(int a, int b, const std::vector<int>& held) const
+{
+    const auto& slots = pair_slots_.at(static_cast<size_t>(a) * num_racks_ + b);
+    if ( slots.empty() ) return false;
+    for ( auto [s, m] : slots )
+        if ( held[s] < 0 || held[s] == m ) return false; // a rotating switch, or the circuit is up
+    return true;
+}
+
 int
 Schedule::peerAt(int s, int rack, uint64_t t_ps) const
 {
     Phase p = phaseAt(s, t_ps);
-    if ( p.state != CircuitState::ACTIVE ) return -1;
+    if ( !isUp(p.state) ) return -1;
     return switches_.at(s).matchings.at(p.matching).at(rack);
 }
 

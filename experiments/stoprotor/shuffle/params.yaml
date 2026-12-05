@@ -1,0 +1,20 @@
+# StopRotor on the 100 KB all-to-all shuffle (Opera Fig 8; PLAN 5.7). The authors' flow file, every
+# flow tagged bulk (RotorLB), all starting at t = 0. Each rack pair has 36 x 100 KB = 3.6 MB, about 5
+# direct visits, so stops trigger; uniform demand is what rotation serves best.
+workload: shuffle
+flows: Figure8_shuffle/opera/traffic_gen/flows_100kB_648hosts.htsim
+cutoff_bytes: 0
+rlb_epsilon_ns: 48800
+seed: 1
+tiers: [1]
+loads:
+  100KB: {stop_ms: 150, tiers: [1, 2]}
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
+quick:
+  small: {racks: 24, switches: 6, seed: 2}
+  rlb_epsilon_ns: null
+  loads: {100KB: {stop_ms: 30}}
+  tiers: [1, 2]

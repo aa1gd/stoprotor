@@ -35,7 +35,29 @@ p.add_argument("--rlb-epsilon-ns", type=float, default=None,
 p.add_argument("--rlb-F", type=float, default=1.0, help="opera-sim RlbModule::_F")
 p.add_argument("--trace", type=int, default=0, help="1 = per-packet trace JSONL (visualizer; small runs only)")
 p.add_argument("--util-period-ns", type=int, default=0, help="> 0: per-rack downlink bytes per period")
+# StopRotor (PLAN Phase 5; D18, D19; docs/design/stoprotor.md). Needs --rlb 1.
+p.add_argument("--stop-policy", default="none", choices=["none", "script", "leftover"])
+p.add_argument("--stop-metric", default="sum", choices=["sum", "max"])
+p.add_argument("--max-stopped", type=int, default=1)
+p.add_argument("--min-leftover", type=float, default=0, help="X, bytes")
+p.add_argument("--wait-weight", type=float, default=0, help="w")
+p.add_argument("--wait-lookahead", type=int, default=1)
+p.add_argument("--leftover-scope", default="all", choices=["all", "direct"])
+p.add_argument("--preempt", type=int, default=1, help="1 = bumping on")
+p.add_argument("--min-rotating", type=int, default=3)
+p.add_argument("--allow-below-min-rotating", type=int, default=0)
+p.add_argument("--ctrl-latency-ns", type=int, default=10_000)
+p.add_argument("--stopped-lowlat", default="share", choices=["share", "exclude"])
+p.add_argument("--hold-aware", type=int, default=0, help="StopRotor change 1: RotorLB avoids/undoes stranding by holds")
+p.add_argument("--held-boost", type=int, default=0, help="StopRotor change 2: a host may fill a held circuit")
+p.add_argument("--script-switch", type=int, default=-1)
+p.add_argument("--script-from-ns", type=int, default=0)
+p.add_argument("--script-until-ns", type=int, default=0)
+p.add_argument("--stop-log", type=int, default=0, help="1 = controller writes stops.csv and slices.csv")
+p.add_argument("--live-routing", type=int, default=0, help="test: route from the live map from t = 0")
 a = p.parse_args(sys.argv[1:])
+if a.stop_policy != "none" and not a.rlb:
+    sys.exit("--stop-policy needs --rlb 1 (the controller lives in the RotorLB master)")
 
 sched = read_schedule(a.schedule)
 u = len(sched.switches)
@@ -58,6 +80,17 @@ if a.rlb:
     master = sst.Component("rlbmaster", "rotorsim.RlbMaster")
     master.addParams({"schedule_file": a.schedule, "hosts_per_rack": a.hosts_per_rack, "max_pkts": max_pkts, "seed": a.seed,
                       "tick": f"{a.slice_ns}ns"})
+    master.addParams({"stop_policy": a.stop_policy, "stop_metric": a.stop_metric, "max_stopped": a.max_stopped,
+                      "min_leftover": a.min_leftover, "wait_weight": a.wait_weight,
+                      "wait_lookahead": a.wait_lookahead, "leftover_scope": a.leftover_scope, "preempt": a.preempt, "min_rotating": a.min_rotating,
+                      "allow_below_min_rotating": a.allow_below_min_rotating,
+                      "ctrl_latency": f"{a.ctrl_latency_ns}ns", "script_switch": a.script_switch,
+                      "script_from": f"{a.script_from_ns}ns", "script_until": f"{a.script_until_ns}ns",
+                      "outdir": a.outdir if (a.stop_log or a.stop_policy != "none") else "",
+                      "hold_aware": a.hold_aware, "held_boost": a.held_boost})
+    if a.stop_policy != "none":
+        for s, sw in enumerate(switches):
+            sst.Link(f"ctl_s{s}").connect((master, f"switch{s}", "1ns"), (sw, "ctrl", "1ns"))
 for r in range(sched.n_racks):
     rack = sst.Component(f"rack{r}", "rotorsim.Rack")
     rack.addParams({
@@ -67,7 +100,8 @@ for r in range(sched.n_racks):
         "routes_file": f"{a.routes_dir}/rack{r}.routes" if a.routes_dir else "", "flow_file": a.flows,
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
         "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
-        "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns", "trace": a.trace})
+        "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns", "trace": a.trace,
+        "stopped_lowlat": a.stopped_lowlat, "live_routing": a.live_routing, "hold_aware": a.hold_aware})
     if master is not None:
         sst.Link(f"r{r}_rlb").connect((rack, "rlb", "1ns"), (master, f"rack{r}", "1ns"))
     for s, sw in enumerate(switches):

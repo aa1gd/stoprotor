@@ -1,0 +1,21 @@
+# StopRotor on Datamining (PLAN 5.7). Full scale = the authors' Fig 7 flow files and 108-rack topology,
+# the first window_s of arrivals then drain_s more (as in experiments/opera/fig7, deviation #14).
+workload: datamining
+opera_flows: "Figure7_datamining/opera/traffic_gen/flows_{load}percLoad_10sec_648hosts.htsim"
+cutoff_bytes: 15000000          # Opera's bulk cutoff (Sec 5.1)
+rlb_epsilon_ns: 48800
+seed: 1
+tiers: [1]
+loads:                          # load (%): window, drain; `tiers`: which tiers run at this load
+  10: {window_s: 0.4, drain_s: 0.6, tiers: [1]}
+  25: {window_s: 0.15, drain_s: 0.6, tiers: [1, 2]}
+  40: {window_s: 0.1, drain_s: 0.6, tiers: [1]}
+configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
+  tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
+  tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]
+wait_lookahead: 0               # policy 4 counts waiting over all of a switch's other matchings
+quick:                          # --quick: 24 racks / 6 switches, generated flows, seconds per run
+  small: {racks: 24, switches: 6, seed: 2}
+  rlb_epsilon_ns: null
+  loads: {25: {window_s: 0.02, drain_s: 0.04}}
+  tiers: [1, 2]

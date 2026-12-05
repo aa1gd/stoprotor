@@ -22,7 +22,7 @@
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
-| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (planned 2026-12-04; waiting for the go-ahead to code) |
+| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.1, 5.3–5.6 coded and tested at small scale; 5.2's "beats Opera" criterion fails without 5.10's changes; 5.7's run list is set (D21) and waits for Godwin's go-ahead) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
@@ -490,6 +490,18 @@ docs/papers/                 # the PDFs
 
 ### Phase 5 design (D18)
 
+> **As implemented (D19, `docs/design/stoprotor.md`, 2026-12-04).** Three departures from the
+> wording below:
+> - A stop is a **hold of one whole dwell**, renewed at each boundary while the policy says so.
+>   A switch therefore resumes at the first boundary after it stops being chosen (at most one
+>   dwell after its traffic finishes), and its timeline shifts by whole dwells. This keeps
+>   one reconfiguration per slice.
+> - The controller lives in **`RlbMaster`** and the policies are its parameters
+>   (`stop_policy = none | script | leftover`), not a `RotorController` component with a
+>   `stop` SubComponent.
+> - With bumping on, the bumped switch rotates at its own next boundary, so for less than one
+>   dwell **n + 1** switches can be held. Only one bump is in progress at a time.
+
 - **Stop granularity:** a whole switch. All circuits of its current matching stay up (about
   54 rack pairs at 108 racks), and the switch keeps that matching.
 - **Resume (D9):** the switch carries on from where it stopped. It finishes its dwell and then
@@ -534,8 +546,8 @@ docs/papers/                 # the PDFs
   matchings counted (default 1).
 - **A switch needs to stop** when it is due to rotate and its leftover traffic is > 0.
 
-All four policies are one `stop` SubComponent, `rotorsim.LeftoverStop`, on `RotorController`,
-with these parameters:
+All four policies are one `stop` SubComponent, `rotorsim.LeftoverStop`, on `RotorController`
+(as implemented: parameters of `RlbMaster`, D19), with these parameters:
 - `metric` = `sum | max`;
 - `max_stopped` = n;
 - `min_leftover` = X;
@@ -546,7 +558,7 @@ with these parameters:
 A switch passes when leftover ≥ X and leftover ≥ w · waiting. Passing switches are ranked by
 leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 
-### ☐ 5.1 RotorController and stop machinery
+### ☑ 5.1 RotorController and stop machinery
 - **Deliverables:**
   - `rotorsim.RotorController` component:
     - keeps the live rotor map: matching index, state (`ACTIVE`, `RECONFIGURING` or
@@ -575,6 +587,10 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
     - byte conservation holds;
     - 0 packets use a reconfiguring switch;
     - 0 drops caused by a stale map.
+- **Done (2026-12-04, D19):** all five criteria met (`test_scripted_stop_holds_and_shifts_by_whole_dwells`,
+  `test_nostop_identical_and_live_routing_matches_route_files`). The shift is a whole number of
+  dwells. Not done: emitting `STOPPED` in traces. **Proposed:** move it to 5.8, the only
+  consumer.
 
 ### ☐ 5.2 Policy 1: naive single stop (`max_stopped = 1`, X = 0, w = 0), both metrics
 - Any switch that still has bulk traffic when it is due to rotate is a candidate. If several
@@ -586,8 +602,13 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   - **hand-built demand where the two metrics disagree** (switch A has many medium flows,
     switch B has one large one): `sum` stops A and `max` stops B;
   - never more than 1 switch is stopped at once.
+- **Status (2026-12-04): not met.** The holds, both metrics and the 1-switch cap work
+  (`test_naive_single_stop_8_racks`, unit tests). But the 20 MB flow's FCT is **higher** than
+  under Opera: 24.9 ms (`sum`) and 24.5 ms (`max`) against 21.4 ms. With bumping on, up to 2
+  switches are held for less than a dwell. See `docs/design/stoprotor.md` §6 for why, and the
+  PR for options.
 
-### ☐ 5.3 Policy 2: up to n stopped, top n by leftover traffic; connectivity accounting
+### ☑ 5.3 Policy 2: up to n stopped, top n by leftover traffic; connectivity accounting
 - `max_stopped` = n. By default n ≤ u − 3, so at least 3 switches keep rotating (proposal).
   A flag allows larger n, so connectivity can be studied up to n = u − 1.
 - **Connectivity: multi-hop path length as a function of n** (Godwin, 2026-12-04: "I want
@@ -627,8 +648,13 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
     graph;
   - `preempt = on` and `off` behave as defined on a hand-built case where a new switch
     outranks the one already stopped: `on` swaps them, and `off` keeps the stopped one.
+- **Done (2026-12-04):** unit tests (top n, both bumping settings) and
+  `test_top_n_cap_bumping_threshold_and_weight`, `test_scripted_stop_holds_and_shifts_by_whole_dwells`
+  (simulator hop statistics equal the standalone replay), `test_lowlat_packet_hops_equal_live_bfs`.
+  With bumping on the cap is n + 1 for less than a dwell (D19). Connectivity at 24 racks:
+  `experiments/stoprotor/connectivity --quick`.
 
-### ☐ 5.4 Policy 3: leftover threshold X
+### ☑ 5.4 Policy 3: leftover threshold X
 - A switch stops only if leftover(s) ≥ X. Values to sweep:
   - 0.7 MB, about one direct visit (550 µs at 10 Gb/s);
   - 15 MB, Opera's bulk cutoff;
@@ -637,16 +663,20 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 - **Accept when:**
   - leftover just below X leaves the switch rotating, and leftover just above X stops it;
   - X = 0 reproduces policies 1 and 2 exactly.
+- **Done (2026-12-04):** unit tests at X − 1 and X; X = 0 gives identical FCTs and decisions in
+  SST.
 
-### ☐ 5.5 Policy 4: weight on the traffic waiting for the rotor to turn
+### ☑ 5.5 Policy 4: weight on the traffic waiting for the rotor to turn
 - A switch stops only if leftover(s) ≥ w · waiting(s), so a stop that would delay a lot of
   traffic queued for the next matching is skipped. Passing switches are ranked by
   leftover − w · waiting. Values to sweep: w ∈ {0.5, 1, 2}.
 - **Accept when:**
   - with heavy demand queued for s's next matching, s rotates; with light demand, s stops;
   - w = 0 reproduces policy 3 exactly.
+- **Done (2026-12-04):** unit tests. Waiting counts relayed bytes too, and the experiments
+  count it over all of a switch's other matchings (D19).
 
-### ☐ 5.6 Workloads and experiment harness (Godwin's laptop; small scale only)
+### ☑ 5.6 Workloads and experiment harness (Godwin's laptop; small scale only)
 - **Workloads:**
   1. **Datamining:** the authors' Fig 7 flow files with Opera's settings (15 MB cutoff).
   2. **Websearch:** the authors' Fig 9 flow files.
@@ -690,27 +720,33 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
     less;
   - the contrived workload at small scale is reported for Opera vs StopRotor. If StopRotor
     doesn't beat Opera there, that is investigated before any full-scale run.
+- **Done (2026-12-04):** all four workloads and the connectivity analysis run `--quick` (24
+  racks) in `tests/experiments/run.sh`. Runbook: `docs/stoprotor-runbook.md`. **StopRotor did
+  not beat Opera at small scale on any workload**; the investigation is in
+  `docs/design/stoprotor.md` §6. Measured costs put Tier 1 at about 35 h and Tier 2 at about 16 h
+  one run at a time (the estimate below predates the three elephant pairings).
 
 ### ☐ 5.7 Full-scale evaluation (Isabel's desktop; starts only after Godwin's go-ahead)
+- **Run list revised 2026-12-04 (Godwin; D21).** The small-scale results (memo
+  `docs/stoprotor-memo.md`) replaced the policies 1–2 grid with policy 4 and RotorLB changes
+  1 + 2 (5.10). The configs are listed by name in each `params.yaml`; `opera` runs in every
+  tier.
 - **Tier 1, the main results:**
-  - **Configs:**
-    - the Opera reference runs that are still missing (Websearch at 15 MB, and the contrived
-      workload);
-    - policies 1–2 with `metric` ∈ {sum, max} × n ∈ {1, 2, 3} and `preempt = on`: 6 configs;
-    - `preempt = off` for `metric` ∈ {sum, max} × n ∈ {1, 3}: 4 configs.
+  - **Configs:** `sum-n1-w1+ha+hb`, `max-n1-w1+ha+hb` (policy 4 with changes 1 + 2, the
+    headline); `sum-n1+ha+hb` (naive reference); `sum-n1-w1` (policy 4 without the changes).
   - **Workloads and loads:** Datamining 10, 25, 40%; Websearch 1, 5, 10%; shuffle; contrived
-    (f = 0.75, S = 100 MB).
+    `matching-1perrack-100MB` (one 100 MB elephant per rack, all on one matching) and
+    `host-f75-100MB`. 45 runs.
 - **Tier 2, the sweeps:**
-  - **Configs:**
-    - X ∈ {0.7 MB, 15 MB, 100 MB, 1 GB} × `metric` ∈ {sum, max} at the best n from Tier 1
-      (8 configs);
-    - w ∈ {0.5, 1, 2} × `metric` ∈ {sum, max} (6 configs).
-  - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle, contrived.
-- **Cost estimate,** from the Opera runs on an i7-1260P, one run at a time:
-  - **Tier 1:** about 2 h per config, so about 21 h including the reference runs.
-  - **Tier 2:** about 45 min per config, so about 10 h.
-  - **Running in parallel:** a desktop with more RAM can run several jobs at once.
-    Websearch at 10% needs about 3.7 GB per job.
+  - **Configs:** w ∈ {0.5, 2}, n = 2 (policy 4), n = 3 with bumping off, X = 15 MB, all with
+    changes 1 + 2; and `sum-n1` without them (the proposal's policy 1 as originally coded).
+  - **Workloads and loads:** Datamining 25%, Websearch 5%, shuffle,
+    `matching-1perrack-100MB`. 24 runs.
+- **Tier 3:** policy 4 + changes on the rack and all-hosts-on-one-matching elephant pairings;
+  Websearch at the paper's 30 MB cutoff. 6 runs.
+- **Cost estimate,** from the Opera runs on an i7-1260P: one run at a time, Tier 1 about 15 h,
+  Tier 2 about 7 h, Tier 3 about 2 h. With `--jobs 6` on a 32 GB desktop, about a quarter of
+  that (runbook §3). Websearch at 10% needs about 3.8 GB per job.
 - **Deliverables:**
   - `results/stoprotor/` and `docs/results/stoprotor.md`, comparing the StopRotor policies
     with Opera, plus the authors' published 3:1 Clos and u = 7 expander curves (Datamining,
@@ -736,6 +772,20 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   bulk/low-latency threshold in proportion and re-evaluate queued traffic.
 - **Proposal step 4:** an anticipatory RotorLB fills the idle circuits of a stopped switch
   with other large flows.
+
+### ☐ 5.10 RotorLB changes for holds (added 2026-12-04, Godwin; D20)
+The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.md`):
+1. ☑ `hold_aware`: no relaying through a rack whose second hop a hold delays, and re-relaying of
+   stranded data.
+2. ☑ `held_boost`: a host may fill a held circuit. ☐ Follow-up: make it NIC-aware.
+3. ☐ Policy 4: waiting counts only stranded relayed data; leftover capped at one dwell of the
+   circuit; a maximum hold length.
+4. ☐ The held circuit carries other racks' traffic (= 5.9 step 4).
+5. ☐ Test where two hops are expensive: one elephant per rack plus background load. The load
+   `matching-1perrack-100MB` is added.
+- **Accept when:** one elephant per rack on one matching (24 racks), with policy 4, beats Opera's
+  mean FCT. **Met with 1 + 2:** 21.96 vs 24.45 ms
+  (`test_hold_aware_and_held_boost_one_elephant_per_rack`).
 
 ---
 

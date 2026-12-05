@@ -27,6 +27,20 @@ struct HostQueues
     std::vector<int> local;    // [dst host] packets sourced here
 };
 
+// StopRotor additions (docs/design/stoprotor.md §8). Defaults = plain Opera RotorLB.
+struct DecideOpts
+{
+    // Change 1 (hold-aware): delayed[a * n_racks + b] != 0 if rack a's circuit to rack b is pushed
+    // back by a hold (Schedule::pairDelayed). An intermediate host in rack a then accepts no
+    // relayed traffic for hosts in rack b. nullptr = no holds.
+    const std::vector<char>* delayed = nullptr;
+    // Change 2 (held boost): the circuit is a held (STOPPED) one. Each host may then use up to the
+    // whole circuit (circuit_pkts, = u x max_pkts, the NIC's capacity over the circuit's life)
+    // instead of 1/u of its NIC, with the rack pair's total still limited to one circuit.
+    bool boost        = false;
+    int  circuit_pkts = 0;
+};
+
 class RlbMasterCore
 {
 public:
@@ -38,7 +52,8 @@ public:
     // circuit that just came up, one entry per ordered direction (A->B and B->A both listed, as
     // opera-sim loops over every crtToR). Returns per-host commitments, in opera-sim's order.
     std::vector<std::vector<Commitment>> decide(const std::vector<HostQueues>& queues,
-                                                const std::vector<std::pair<int, int>>& pairs);
+                                                const std::vector<std::pair<int, int>>& pairs,
+                                                const DecideOpts& opts = {});
 
 private:
     void phase1(const std::vector<int>& src, const std::vector<int>& dst);
@@ -52,6 +67,7 @@ private:
     std::vector<std::vector<int>> proposals_;          // [src host][dst host]
     std::vector<std::vector<std::vector<int>>> accepts_; // [src host][dst host in B][final dst]
     std::vector<std::vector<Commitment>> out_;
+    DecideOpts opts_;
 };
 
 } // namespace rotorsim::rlb

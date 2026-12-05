@@ -33,7 +33,8 @@ public:
 
     SST_ELI_DOCUMENT_PORTS(
         { "port%(racks)d", "Circuit port to rack <n> (connect to Rack.uplink<switch id>)",
-          { "rotorsim.DataEvent" } })
+          { "rotorsim.DataEvent" } },
+        { "ctrl", "StopRotor: hold messages from the controller (RlbMaster port switch<id>)", { "rotorsim.DataEvent" } })
 
     SST_ELI_DOCUMENT_STATISTICS(
         { "forwarded", "Events passed through a circuit", "events", 1 },
@@ -49,6 +50,7 @@ public:
 private:
     void handleData(SST::Event* ev, int port);
     void handleTimer(SST::Event* ev);
+    void handleCtrl(SST::Event* ev);
     void enterPhase(const Phase& p);
     uint64_t nowPs() const;
 
@@ -60,7 +62,7 @@ private:
     std::vector<SST::Link*> ports_;
 
     json::Writer trace_;
-    uint64_t n_forwarded_ = 0, n_dropped_ = 0, n_reconfig_ = 0;
+    uint64_t n_forwarded_ = 0, n_dropped_ = 0, n_reconfig_ = 0, n_holds_ = 0;
     SST::Statistics::Statistic<uint64_t>* stat_forwarded_;
     SST::Statistics::Statistic<uint64_t>* stat_dropped_;
     SST::Statistics::Statistic<uint64_t>* stat_reconfig_;

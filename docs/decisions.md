@@ -161,3 +161,63 @@ stopped switches n (Godwin), both per slice in the simulator and in a standalone
 
 Three of these are flagged in the plan for Godwin to confirm when the code is reviewed: only
 bulk counts, remaining bytes rather than original sizes, and the `stopped_lowlat` default.
+
+## D19 (2026-12-04) — StopRotor implementation: whole-dwell holds, controller inside `RlbMaster`
+Design doc: `docs/design/stoprotor.md`. How Phase 5's design (D18) was built, and where it
+departs from the plan's wording:
+- **A stop is a hold of one whole dwell** (u slices), renewable at the next boundary. The
+  switch's timeline then shifts by whole dwells, so Opera's one-reconfiguration-per-slice
+  rotation is kept (two switches never reconfigure in the same slice) and RotorLB's commit
+  arithmetic is unchanged. Cost: a switch resumes up to one dwell after its traffic finishes,
+  not at that instant. A switch's state is a pure function of its hold list, so the switch,
+  the racks and the controller keep their own copies and compare them at the end of a run.
+- **The controller is part of `RlbMaster`,** not a separate `RotorController` component, and
+  the policies are parameters (`stop_policy = none | script | leftover`) rather than a `stop`
+  SubComponent. `RlbMaster` already has the global per-slice queue view and a once-per-slice
+  tick; a second component would only copy it. The policy logic is SST-free (`stopCore.cc`)
+  and unit-tested on its own.
+- **Bumping allows one bump in progress at a time,** so at most `max_stopped + 1` switches are
+  ever held (the bumped one for less than a dwell). Without that, a chain of bumps held every
+  switch.
+- **`waiting(s)` always counts relayed bytes as well as direct ones,** and the experiments
+  count it over all of s's other matchings (`wait_lookahead = 0`). Holds strand relayed data
+  whose second hop lies on the held switch's other matchings; policy 4 can only see that if
+  waiting includes it. `leftover_scope = all | direct` chooses what leftover counts.
+- **Racks switch to live BFS routing only after their first hold,** so NoStop runs are
+  bit-identical to `main` (checked on 300 Datamining-sized flows and in
+  `tests/python/test_stoprotor.py`).
+
+## D20 (2026-12-04) — RotorLB changes for holds: `hold_aware` and `held_boost` (off by default)
+Godwin asked for changes 1 and 2 of the five proposed after the small-scale finding that
+StopRotor didn't beat Opera (`docs/design/stoprotor.md` §6, §8; memo `docs/stoprotor-memo.md`).
+- **`hold_aware`:**
+  - It both *prevents* stranding (RotorLB phase 2 gives no room at a middle host for
+    destinations whose second hop is delayed by a hold) and *repairs* it (stranded relayed
+    data moves to the rack's local queue and is relayed again).
+  - Repair is needed because a hold can be decided after the data was relayed.
+  - Re-relayed packets may take 3 rack hops. That is accepted: the alternative is waiting for
+    the hold to end, which may be never.
+- **`held_boost`:**
+  - On a held circuit, a host may use the whole circuit (u × `max_pkts`), with the rack pair
+    still limited to one circuit, and the host sends those packets at full NIC rate.
+  - The host's commitments on its other circuits are not reduced yet, so its NIC is
+    oversubscribed and the excess is requeued (`rlb_expired`). A NIC-aware version is the next
+    step.
+- **Both are off by default,** so Opera and all earlier StopRotor results are unchanged. The
+  harness turns them on per config with the name tags `+ha` / `+hb` (D21), so results with
+  and without them never mix in one `runs.csv`.
+
+## D21 (2026-12-04) — Full-scale run list: policy 4 with changes 1 + 2, named configs
+Godwin chose the slim run list after the small-scale comparison (memo `docs/stoprotor-memo.md`).
+- **Tier 1** is Opera, policy 4 (n = 1, w = 1) with changes 1 + 2 for both metrics, the naive
+  policy with the changes, and policy 4 without them: 4 StopRotor configs, 45 runs instead of
+  121. Tier 2 holds the w, n, bumping-off and X checks; Tier 3 the other elephant pairings.
+- **Why the grid was dropped:** in 84 small runs, `sum` and `max` were identical whenever
+  bumping was off (only one switch is due per slice, and with X = w = 0 both ask only whether
+  anything is queued); with bumping on they differed by small amounts in both directions.
+  Bumping off vs on had no consistent winner with the changes. Every naive setting except
+  `sum-n3-nobump+ha+hb` on one elephant per rack was slower than Opera.
+- **Configs are named, not generated:** `params.yaml` lists names per tier, and
+  `stopexp.parse_config` turns `<metric>-n<k>[-nobump][-X<size>][-w<w>][+ha][+hb]` into
+  options. What is listed is exactly what runs and what `runs.csv` calls it. `matrix` and
+  `matrix.rlb_changes` are gone.

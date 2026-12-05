@@ -32,6 +32,8 @@ RotorSwitch::RotorSwitch(SST::ComponentId_t id, SST::Params& params) : SST::Comp
         if ( !isPortConnected(name) ) continue; // a rack may be absent (e.g. failure studies)
         ports_[r] = configureLink(name, new SST::Event::Handler<RotorSwitch, &RotorSwitch::handleData, int>(this, r));
     }
+    if ( isPortConnected("ctrl") )
+        configureLink("ctrl", getTimeConverter("1ps"), new SST::Event::Handler<RotorSwitch, &RotorSwitch::handleCtrl>(this));
     timer_ = configureSelfLink("timer", getTimeConverter("1ps"),
         new SST::Event::Handler<RotorSwitch, &RotorSwitch::handleTimer>(this));
 
@@ -84,6 +86,26 @@ RotorSwitch::handleTimer(SST::Event* ev)
 }
 
 void
+RotorSwitch::handleCtrl(SST::Event* ev)
+{
+    auto* de = static_cast<DataEvent*>(ev);
+    if ( de->kind != DataEvent::ROTOR_HOLD || de->via_rack != id_ )
+        getSimulationOutput().fatal(CALL_INFO, 1, "RotorSwitch %d: unexpected control event\n", id_);
+    // The controller decides one slice ahead (D19): the hold always arrives before it starts.
+    if ( de->seq <= nowPs() )
+        getSimulationOutput().fatal(CALL_INFO, 1, "RotorSwitch %d: hold at %" PRIu64 " ps arrived late (now %" PRIu64 ")\n",
+            id_, de->seq, nowPs());
+    try {
+        schedule_.addHold(id_, de->seq);
+    }
+    catch ( const std::exception& e ) {
+        getSimulationOutput().fatal(CALL_INFO, 1, "RotorSwitch %d: %s\n", id_, e.what());
+    }
+    n_holds_++;
+    delete de;
+}
+
+void
 RotorSwitch::handleData(SST::Event* ev, int port)
 {
     int peer = (phase_.state == CircuitState::RECONFIGURING) ? -1 : schedule_.sw(id_).matchings[phase_.matching][port];
@@ -113,8 +135,8 @@ void
 RotorSwitch::finish()
 {
     getSimulationOutput().output("ROTORSIM switch %d: forwarded=%" PRIu64 " dropped=%" PRIu64
-                                 " reconfigurations=%" PRIu64 "\n",
-        id_, n_forwarded_, n_dropped_, n_reconfig_);
+                                 " reconfigurations=%" PRIu64 " holds=%" PRIu64 "\n",
+        id_, n_forwarded_, n_dropped_, n_reconfig_, n_holds_);
 }
 
 } // namespace rotorsim
