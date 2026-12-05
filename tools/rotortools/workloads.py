@@ -137,7 +137,8 @@ def generate_flows(cdf: FlowSizeCDF, n_racks: int, hosts_per_rack: int, load: fl
 
 
 def elephant_flows(n_racks: int, hosts_per_rack: int, frac: float, size_bytes: int, seed: int,
-                   pairing: str = "host", matching: list[int] | None = None, start_ns: int = 0) -> pd.DataFrame:
+                   pairing: str = "host", matching: list[int] | None = None, start_ns: int = 0,
+                   per_rack: int | None = None) -> pd.DataFrame:
     """StopRotor's contrived workload (PLAN 5.6; Godwin: "a majority of servers are sending large
     consistent flows to another server"). A fraction `frac` of hosts (chosen at random) each send one
     flow of `size_bytes`, tagged bulk, to a fixed partner host in another rack, all at `start_ns`.
@@ -149,6 +150,8 @@ def elephant_flows(n_racks: int, hosts_per_rack: int, frac: float, size_bytes: i
       * "matching": like "rack", but the rack pairs are those of `matching` (peer list of one
         switch matching, -1 = idle): the best case for StopRotor, where holding one switch on that
         matching gives every hot rack pair a direct circuit.
+    per_rack: instead of a random fraction `frac` of all hosts, exactly this many random hosts in
+    every (eligible) rack send (`frac` is then ignored).
     Every receiver gets at most one elephant, so the network core, not a receiver's downlink, is
     the bottleneck. Seeded and deterministic. Columns: src, dst, size_bytes, start_ns, bulk."""
     if not 0 < frac <= 1:
@@ -162,7 +165,14 @@ def elephant_flows(n_racks: int, hosts_per_rack: int, frac: float, size_bytes: i
         hosts = np.array([h for h in range(n_hosts) if peer[h // hosts_per_rack] >= 0])
     else:
         hosts = np.arange(n_hosts)
-    senders = np.sort(rng.choice(hosts, size=max(1, int(round(frac * len(hosts)))), replace=False))
+    if per_rack is not None:
+        if not 1 <= per_rack <= hosts_per_rack:
+            raise ValueError("per_rack must be in [1, hosts_per_rack]")
+        racks = np.unique(hosts // hosts_per_rack)
+        senders = np.sort(np.concatenate([r * hosts_per_rack + rng.choice(hosts_per_rack, per_rack, replace=False)
+                                          for r in racks]))
+    else:
+        senders = np.sort(rng.choice(hosts, size=max(1, int(round(frac * len(hosts)))), replace=False))
     local = senders % hosts_per_rack
     if pairing == "host":
         # A random host derangement across racks: every receiver gets at most one elephant.

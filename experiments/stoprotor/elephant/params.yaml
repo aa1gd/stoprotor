@@ -12,6 +12,7 @@ loads:
   host-f75-100MB:     {pairing: host, frac: 0.75, size_bytes: 100000000, stop_ms: 600, tiers: [1, 2]}
   rack-f100-100MB:    {pairing: rack, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [1]}
   matching-f100-100MB: {pairing: matching, switch: 0, matching: 0, frac: 1.0, size_bytes: 100000000, stop_ms: 600, tiers: [1]}
+  matching-1perrack-100MB: {pairing: matching, switch: 0, matching: 0, per_rack: 1, size_bytes: 100000000, stop_ms: 600, tiers: [1]}  # StopRotor's best case (design doc §8)
 matrix:
   metrics: [sum, max]
   n: [1, 2, 3]
@@ -20,11 +21,13 @@ matrix:
   X: [700000, 15000000, 100000000, 1000000000]
   w: [0.5, 1, 2]
   wait_lookahead: 0
+  rlb_changes: {hold_aware: 0, held_boost: 0}   # 1 = on for every StopRotor config (design doc §8; Godwin decides)
 quick:
   small: {racks: 24, switches: 6, seed: 2}
   rlb_epsilon_ns: null
   loads:
     host-f75-5MB:     {pairing: host, frac: 0.75, size_bytes: 5000000, stop_ms: 60}
     matching-f100-5MB: {pairing: matching, switch: 2, matching: 1, frac: 1.0, size_bytes: 5000000, stop_ms: 60}
+    matching-1perrack-20MB: {pairing: matching, switch: 2, matching: 1, per_rack: 1, size_bytes: 20000000, stop_ms: 100}
   matrix: {metrics: [sum, max], n: [1, 3], n_nobump: [1], tier2_n: 1, X: [15000000], w: [1], wait_lookahead: 0}
   tiers: [1, 2]

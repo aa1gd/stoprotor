@@ -59,8 +59,20 @@ def standard_configs(p: dict) -> dict[str, tuple[int, dict | None]]:
             out[f"{metric}-n{n2}-w{w:g}"] = (2, dict(base, metric=metric, max_stopped=n2, wait_weight=w,
                                                      wait_lookahead=m.get("wait_lookahead", 0)))
     for name, cfg in (p.get("extra_configs") or {}).items():  # e.g. Websearch at the paper's 30 MB cutoff
+        cfg = dict(cfg)
         out[name] = (int(cfg.pop("tier", 1)), cfg or None)
+    # RotorLB changes for holds (docs/design/stoprotor.md §8): applied to every StopRotor config,
+    # and named in it ("+ha" hold_aware, "+hb" held_boost) so runs with and without never mix.
+    ch = {k: int(v) for k, v in (m.get("rlb_changes") or {}).items() if int(v)}
+    if ch:
+        tag = "".join(f"+{t}" for k, t in CHANGE_TAGS.items() if k in ch)
+        out = {(name if cfg is None or cfg.get("policy", "none") == "none" else name + tag):
+               (tier, cfg if cfg is None or cfg.get("policy", "none") == "none" else dict(cfg, **ch))
+               for name, (tier, cfg) in out.items()}
     return out
+
+
+CHANGE_TAGS = {"hold_aware": "ha", "held_boost": "hb"}
 
 
 # --------------------------------------------------------------------------- network and flows
@@ -99,7 +111,8 @@ def flows_for(p: dict, load, lcfg: dict, lay) -> pd.DataFrame:
     if wl == "elephant":
         e = lcfg
         match = lay.per_switch[e.get("switch", 0)][e.get("matching", 0)] if e["pairing"] == "matching" else None
-        return elephant_flows(lay.n_racks, hpr, e["frac"], int(e["size_bytes"]), p["seed"], e["pairing"], match)
+        return elephant_flows(lay.n_racks, hpr, e.get("frac", 1.0), int(e["size_bytes"]), p["seed"], e["pairing"], match,
+                              per_rack=e.get("per_rack"))
     raise ValueError(f"unknown workload {wl!r}")
 
 

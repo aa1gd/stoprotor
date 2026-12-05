@@ -272,3 +272,28 @@ def test_contrived_matching_workload_runs(net24):
     assert len(base.fct) == len(r.fct) == len(flows)
     assert_clean(r)
     print(f"elephant matching 5 MB: Opera mean {base.fct.fct_ms.mean():.2f} ms, StopRotor {r.fct.fct_ms.mean():.2f} ms")
+
+
+@needs_sst
+def test_hold_aware_and_held_boost_one_elephant_per_rack(net24):
+    """Changes 1 and 2 (docs/design/stoprotor.md §8). One 20 MB elephant per rack, all on one of
+    switch 2's matchings. Holding that matching for the whole run strands relayed data at
+    intermediates (no flow finishes); hold_aware re-relays it (every flow finishes). With
+    held_boost too, policy 4 beats Opera (22.3 vs 25.2 ms mean at the time of writing)."""
+    lay, sch, _ = net24
+    k1 = next(k for k in range(lay.n_slices) if lay.matching_index(2, k) == 1 and lay.matching_index(2, k - 1) != 1)
+    flows = elephant_flows(24, HPR, 1.0, 20_000_000, seed=1, pairing="matching", matching=lay.per_switch[2][1],
+                           start_ns=k1 * SLICE_NS, per_rack=1)
+    hold = {"policy": "script", "script_switch": 2, "script_from_ns": k1 * SLICE_NS + 1, "script_until_ns": 10**9,
+            "log": 1}
+    base = run(net24, flows, "300ms")
+    stuck = run(net24, flows, "300ms", hold)
+    assert len(stuck.fct) == 0 and totals(stuck)["rlb_queued"] > 0, "without hold_aware the hold strands data"
+    fixed = run(net24, flows, "300ms", dict(hold, hold_aware=1))
+    assert len(fixed.fct) == len(flows) and int(fixed.racks.rlb_rerelayed.astype(int).sum()) > 0
+    assert_clean(fixed)
+    p4 = run(net24, flows, "300ms", {"policy": "leftover", "metric": "sum", "wait_weight": 1, "wait_lookahead": 0,
+                                     "log": 1, "hold_aware": 1, "held_boost": 1})
+    assert len(p4.fct) == len(flows) and p4.switch_drops == 0
+    assert p4.fct.fct_ms.mean() < 0.95 * base.fct.fct_ms.mean()
+    print(f"1 elephant/rack: Opera {base.fct.fct_ms.mean():.2f} ms, policy 4 + changes 1, 2 {p4.fct.fct_ms.mean():.2f} ms")
