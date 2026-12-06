@@ -1,270 +1,275 @@
 # SeriesRotor: a demand-aware Opera built from two rotors in series
 
-Design note for the idea in [`NEWPLAN.md`](../../NEWPLAN.md) (Godwin, 2026-12-06). It
-contains the feedback on the idea (section 1), the design we will build (section 2), how we will
-measure "randomness" (section 3), hardware counts (section 4) and the test plan (section 5).
-The step-by-step plan, with acceptance criteria, is Phase 7 of [`PLAN.md`](../../PLAN.md).
-
+Design note for the idea in [`NEWPLAN.md`](../../NEWPLAN.md) (Godwin, 2026-12-06). The
+step-by-step plan, with acceptance criteria, is Phase 7 of [`PLAN.md`](../../PLAN.md).
 "SeriesRotor" is a working name.
 
+Revised 2026-12-06 after Godwin's correction. The first version wrongly assumed the second
+switch had to be fully programmable.
+
 ---
 
-## 1. Feedback on the idea
+## 1. The idea
 
-### 1.1 What is good about it
+- **A unit is two rotors in series.** The network has u units, one per ToR uplink, as Opera has
+  u rotor switches.
+- **The fast rotor A** cycles through its N_m pairings during the run, with Opera's timing and
+  offsets.
+- **The selector rotor B** sits between the ToRs and A. It has a **menu of K settings**, fixed in
+  hardware like any rotor's matchings.
+  - With duplex fiber, a setting is a relabeling P of A's ports. So unit s, with B on setting b,
+    shows the pairings {P_b⁻¹ A_k P_b : k = 0 … N_m − 1}.
+- **The menu is large enough that the unit, as a whole, covers every pairing:** for every rack
+  pair (i, j), some setting gives (i, j) a direct circuit in A's cycle.
+  - This is the "covers all possibilities" property. It needs only K ≥ ⌈(N − 1)/N_m⌉ ≈ u
+    settings.
+- **B is set once, when the run starts.** A selection algorithm reads the traffic, picks one
+  setting per unit, and nothing changes after traffic starts flowing.
+  - The goal is that one of A's pairings, in one or more units, closely resembles the hot pairs.
+    More direct one-hop circuits for hot pairs means less two-hop Valiant routing.
+  - Setting several units to cover the same hot pairs multiplies their direct bandwidth.
+- **The selection must not set every unit the same,** or the network loses full connectivity.
+  "Randomness" must be measured once B is set.
 
-- **It goes after the right weakness.** Isabel's full-scale runs (D26,
-  `docs/results/stoprotor.md`) show that Opera's real cost on concentrated traffic is RotorLB's
-  two-hop tax. On `matching-f100-100MB` (every host sends 100 MB along one rack matching), Opera
-  needs 182 ms. The NIC bound is 80 ms. Opera reaches about 44% of the bound, close to the 50%
-  that two-hop (Valiant) routing allows. Holding a switch (StopRotor) recovered only 3%. A
-  schedule that offers the hot pairs **more direct circuits** attacks that tax directly.
-- **It is static, so it can't hurt in the ways StopRotor did.** StopRotor's losses came from
-  dynamics: holds strand relayed data, shift phases, and delay waiting traffic. A schedule
-  fixed in advance has none of these. If it loses, it loses only through its topology, and
-  graph analysis can predict that before any simulation.
-- **It is cheap to simulate.** The second rotor is set before the run, so the whole design is
-  just a **different schedule file**. The SST code is unchanged (section 2.4), and it can be
-  tested with the existing Opera mode and harness.
+## 2. Feedback
 
-### 1.2 Problems, and how the design below fixes them
+### 2.1 What is good about it
 
-**(a) A second "rotor" can't cover all pairings; it has to be a slow, programmable switch.**
-A rotor switch cycles through a small set of matchings fixed in hardware. For any hot pattern
-H to be reachable, the second switch must be able to realize any of N! permutations. No fixed
-set of rotor matchings does that. What the idea needs is a **slowly reconfigured, fully
-programmable** circuit switch: a MEMS optical circuit switch (OCS) or a robotic patch panel,
-set once per traffic epoch (minutes to hours). We call it **B**, and the fast rotors **A**.
+- **It goes after the right weakness.** In Isabel's full-scale runs (D26), Opera's real cost on
+  concentrated traffic is RotorLB's two-hop tax. On `matching-f100-100MB`, Opera needs 182 ms
+  against an 80 ms NIC bound, about the 50% that two-hop routing allows. Holding a switch
+  (StopRotor) recovered only 3%.
+- **It is static during a run, so it avoids StopRotor's losses.** Those came from dynamics:
+  holds strand relayed data, shift phases, and delay waiting traffic. A frozen B has none of
+  these. If it loses, it loses only through its topology, and graph analysis predicts that
+  before any simulation.
+- **"Worst case = Opera" can be guaranteed by construction.** Design the menu so that one
+  combination of settings, the **Opera combination**, gives exactly a full factorization: every
+  pair once per cycle, which is Opera. The selection algorithm then falls back to it whenever
+  no other combination is predicted to win. Section 3.1 gives a menu with this property.
+- **It is cheap to simulate.** B is frozen before traffic starts, so a run is Opera with a
+  different schedule file. SST needs no changes (section 3.4).
 
-**(b) In series, B relabels the rotor's ports. That is better than composing the two.**
-Opera's circuits are bidirectional (the schedule is checked for symmetry, `schedule.py:43`).
-Put B on duplex fiber between the ToR uplinks and rotor A's ports, so that ToR x lands on A's
-port P(x). Then each matching A_k that A shows appears to the ToRs as **P⁻¹ ∘ A_k ∘ P**: a
-conjugate (a relabeling), not the composition B ∘ A_k. This is the convenient form:
-- Conjugation keeps matchings symmetric, and keeps one switch's matchings disjoint from each
-  other.
-- Every perfect matching is conjugate to every other one. So **for any hot perfect matching H
-  and any perfect matching A_k of switch s, there is a P_s with P_s⁻¹ A_k P_s = H**. One B per
-  switch is enough to put H into that switch's cycle. B never needs to "cover all pairings".
-- **There are many such P_s:** (N/2)!·2^(N/2) for each choice of k. These free choices are what
-  the algorithm optimizes (section 2.2).
+### 2.2 Points to watch
 
-**(c) "No worse than Opera" doesn't come for free. Uncoordinated B settings cost a third of the
-direct pairs.** Opera's N matchings are one factorization: every rack pair gets exactly one
-direct circuit per cycle. Relabel each switch independently, and the switches' matching sets
-overlap at random. We measured this on our Opera layouts (scratch analysis, 20 trials each):
+**(a) The menu covers every pair, but not every pattern.** Every hot pair has some setting that
+covers it. But a whole hot pattern, for example a random hot matching of N/2 pairs, is usually
+**split across many settings**. The algorithm must pick one setting per unit, so each unit
+collects only the hot pairs that happen to share a setting. I measured this with the menu of
+section 3.1 (identical units, K = N/2 settings), on 20 random hot matchings. "Hot circuits"
+counts circuits per cycle on hot pairs, relative to Opera's one per pair:
 
-| Racks / switches | Opera | One switch carries H, others relabeled at random | All switches carry H |
-|---|---|---|---|
-| 8 / 4 | 100% of pairs ever direct | 70% | 58% |
-| 24 / 6 | 100% | 67% | 61% |
-| 108 / 6 | 100% | 66% | 66% |
+| Racks / units | Coverage kept 100% (the Opera combination) | ≥ 90% | ≥ 75% | ≥ 50% | Any coverage |
+|---|---|---|---|---|---|
+| 8 / 4 | 1.00× | 1.00× | 1.59× | 2.04× | 2.35× |
+| 24 / 6 | 1.00× | 1.24× | 1.58× | 1.95× | 2.27× |
+| 108 / 6 | 1.00× | 1.15× | 1.31× | 1.52× | 1.67× |
 
-This is about 1 − (1 − 1/u)^u. A third of the pairs lose their only direct circuit, whatever
-the traffic. That is a real cost on uniform traffic (shuffle) and on traffic that doesn't follow
-the prediction. So "not all switches set the same" isn't the right condition. The condition is
-that **the B settings are chosen jointly, to keep the union of all switches' matchings as close
-to a factorization as possible.** Two reference points:
-- **One common relabeling** (P_s = σ for all s) is isomorphic to Opera: zero cost. But it
-  gives H only one circuit per cycle, which is what Opera already gives every pair.
-- **Every extra copy of H displaces at least one matching's worth (N/2) of other pairs.** An
-  idealized schedule (any factorization, ignoring the series hardware) has about one copy for
-  free, because Opera uses N matching slots and a factorization of K_N needs N − 1. After that,
-  each copy costs about 1/(N − 1) of direct coverage. How close a realizable choice of P_s can
-  get to that bound is the main open question (step 7.1).
+So for a random hot matching, the gain comes from giving up direct coverage of other pairs.
+It is well below the ideal of u copies (6×).
 
-**(d) The gain is capped at about 1/N_m, so 24-rack tests will overstate it at 108 racks.**
-Each fast rotor shows H **at most once per cycle**: its matchings are disjoint, and so are their
-conjugates. So H gets at most r ≤ u direct circuits per cycle out of u·N_m = N. For a rack whose
-whole demand goes to its H partner, the throughput bound is
+What changes this:
+- **A larger or differently built menu.** Random relabelings with K ≈ 100 should collect about
+  2 to 3 times more hot pairs per setting at 24 racks than the menu above (from binomial
+  maxima; to be measured).
+- **Hot sets with structure.** A few very hot racks, or traffic that follows a pattern the menu
+  was designed for.
 
-  direct share + two-hop share = r/N + (1 − r/N)/2 = ½ + r/(2N),
+**The menu's size and construction is the main design question,** so it is the core of step
+7.1.
 
-against ½ for Opera. With r = u, the best case is **+1/N_m**:
+**(b) The gain on hot traffic is capped at about 1/N_m.** A unit's pairings are disjoint, and a
+relabeling keeps them disjoint. So one unit gives a hot pair at most one circuit per cycle,
+and u units give it at most u. For a rack whose whole demand goes to hot partners, the
+throughput bound is
 
-| Size | N_m = N/u | Best gain on hot-matching traffic (r = u) |
+  r/N + (1 − r/N)/2 = ½ + r/(2N)
+
+where r is the number of hot circuits per cycle (Opera: r = 1). The best case is r = u, which
+gives +1/N_m over Opera's ½:
+
+| Size | N_m | Best case (r = u) |
 |---|---|---|
-| 8 racks / 4 switches | 2 | +50% |
+| 8 racks / 4 units | 2 | +50% |
 | 24 / 6 | 4 | +25% |
-| 108 / 6 (Opera's size) | 18 | **+5.6%** |
+| 108 / 6 (Opera) | 18 | +5.6% |
 
-This makes **"small N" the key knob**, as Godwin expected. But at a fixed ToR radix, N_m can
-only shrink in two ways:
-- **More uplinks (u),** which is more hardware. Opera would get the same extra hardware in a
-  fair comparison.
-- **Rotors that cycle fewer matchings than full coverage needs** (u·N_m < N − 1), so some pairs
-  never get a direct circuit. RotorLB still works if every pair has a common neighbor (union
-  graph of diameter ≤ 2), but uniform traffic then pays the two-hop tax more often.
+With the measured r of (a), the gains are much smaller. At 24 racks, r = 1.58 gives +2.3% in
+the throughput bound.
 
-  This is the real trade-off of the design. The data we have can't settle it, so it gets its
-  own step (7.4).
+This confirms Godwin's intuition that **small N_m is the key knob.** At a fixed number of ToR
+uplinks, though, N_m shrinks only by adding hardware or by giving up full direct coverage.
+The bound is for throughput. At moderate load the gain may show up instead as shorter flow
+completion times for hot flows, which only simulation measures.
 
-  It also points to a variant that reads Godwin's "the second rotor switches between however
-  many sets of pairings needed to cover all possible pairings" literally. **B rotates slowly**
-  through K settings, so that over K fast cycles every pair is covered. To serve hot traffic, B
-  is **pinned** on the setting that contains H. That is StopRotor applied to the slow rotor
-  (stretch, 7.4).
+**(c) Units set to different, uncoordinated settings lose direct coverage.** If each unit's
+setting is a relabeling unrelated to the others, the units' pairings overlap at random. Only
+about 1 − (1 − 1/u)^u ≈ 66% of pairs then ever get a direct circuit (measured: 70%, 67% and
+66% at 8, 24 and 108 racks). The menu therefore has to be **designed jointly across units**,
+with an Opera combination, as in 3.1. The selection algorithm trades coverage against hot
+circuits explicitly, using the metrics of section 4.
 
-**(e) Hot traffic is a demand matrix, not a matching.** Real hot sets aren't perfect matchings
-and aren't symmetric. A rack derangement A → B → C forms cycles that need 2 or 3 symmetric
-matchings to cover. The algorithm therefore starts from the measured demand matrix D:
-1. Symmetrize D.
-2. Extract hot matchings greedily, by maximum-weight matching on the remaining demand.
-3. Assign the hot matchings and their copy counts to switches.
+**(d) A structured menu may make each slice a weaker expander.** Opera's factorization is
+random (Kempe swaps) because random slice graphs are good expanders for low-latency traffic.
+The menu of 3.1 uses a structured (cyclic) factorization so that relabelings can map one unit
+onto another. The per-slice hop counts may therefore be worse than Opera's, even in the Opera
+combination. This is measured in 7.1, and the menu is changed if it matters.
 
-**(f) More physical costs to note in the paper, not to simulate.**
-- Two optical switches in series roughly double insertion loss (optical power budget).
-- Reconfiguring B takes down every circuit through it, so B changes only between epochs, one
-  switch at a time (like Opera's offset).
-- "Historical traffic" assumes the hot pairs are stable over minutes. Our tests include traffic
-  that doesn't match the prediction.
+**(e) Hot traffic is a demand matrix, not a matching.** The selection algorithm works on the
+demand matrix D and its direct-serviceable bytes. It never needs an explicit hot matching.
 
-### 1.3 Strongest baseline at equal hardware: one static OCS instead of one rotor
+**(f) Physical costs to note in the paper, not to simulate.**
+- Two optical switches in series roughly double insertion loss.
+- Choosing B's setting needs the traffic in advance (historical traffic). Our tests include
+  traffic that doesn't match the prediction.
 
-Replace one of the u rotors with an OCS that holds H permanently. The other u − 1 rotors cover
-all pairs. That needs the same number of switches and fibers as Opera. It gives H a fixed
-**1/u** of every rack's uplink capacity, against **r/N** for SeriesRotor (at most 1/N_m):
+### 2.3 Baseline at equal hardware: one static circuit switch instead of one rotor
 
-| Size | Hybrid | SeriesRotor, r = u |
-|---|---|---|
-| 24 racks | 1/6 | 1/4 |
-| 108 racks | 1/6 | 1/18 |
+Replace one of the u rotors with a switch that holds the best hot matching for the whole run.
+The other u − 1 rotors cover all pairs. That needs the same hardware as Opera, and gives the
+hot pairs a fixed **1/u** of uplink capacity (SeriesRotor: r/N, at most 1/N_m), at the cost of
+1/u of the uniform direct capacity. It is close to Cerberus (Griner et al., SIGMETRICS '22).
 
-The hybrid's cost: uniform traffic loses 1/u of its direct capacity, and it serves only one
-hot matching. It is close to Cerberus (Griner et al., SIGMETRICS '22), which mixes static,
-rotor and demand-aware switches. SeriesRotor has to beat the hybrid, or match it with a smaller
-loss on uniform traffic, to be worth the second layer.
-
-Other work to cite and check: Mars (Addanki, Avin, Schmid, SIGMETRICS '23) on the degree vs.
-period trade-off in periodic networks, and Vermilion (Addanki et al.) on demand-aware periodic
-schedules. These citations are from memory. Verify them before the paper.
+Related work to cite after checking (these citations are from memory):
+- Mars (Addanki, Avin and Schmid, SIGMETRICS '23): degree vs. period in periodic networks.
+- Vermilion (Addanki et al.): demand-aware periodic schedules.
 
 ---
 
-## 2. Design
+## 3. Design
 
-### 2.1 Model
+### 3.1 Menu construction (step 7.1)
 
-- **u fast rotor switches A_s,** each with N_m = N/u hardwired matchings, exactly as in Opera:
-  same timing, same offset schedule, same factorization at the A ports.
-- **u slow switches B_s,** one in front of each A_s. B_s is a rack-to-port relabeling P_s, set
-  per traffic epoch and constant during a run. The variant "B on only h of the u switches" has
-  P_s = σ (common) on the other switches.
-- **Switch s therefore shows the matchings {P_s⁻¹ A_{s,k} P_s : k = 0 … N_m − 1}.** The schedule
-  written for SST is Opera's, with these relabeled matchings.
+**Menu M1: identical units, translation menu.**
+- Use the cyclic factorization of the N racks: factor F_c pairs i with c − i (mod N), for c =
+  0 … N − 1.
+- Every A is the same piece of hardware: the factors c = 0 … N_m − 1.
+- B's settings are the translations x → x + a, for a = 0 … K − 1. Translation by a maps F_c to
+  F_{c+2a}, so setting a gives the unit the window of factors [2a, 2a + N_m).
+- **Coverage:** windows at multiples of N_m together cover every c, so every pair. This is
+  "covers all possibilities".
+- **Opera combination:** units on windows N_m apart form a full factorization.
+- **Size:** K = N/2 allows every even shift. K = u is the minimum.
+- Requires N_m even. That holds for 8/4, 24/6 and 108/6.
 
-### 2.2 Algorithms for choosing the P_s (step 7.1)
+**Menu M2: Opera's random hardware, plus random settings.**
+- Unit s's A is Opera switch s.
+- The menu is {identity} ∪ {K − 1 random relabelings}. The Opera combination is all-identity.
+- K is swept over {u, 4u, 16u, 64u}. "Covers all possibilities" is checked per unit; it needs K
+  around u·ln(N²) for random settings.
+- This tests whether a large menu collects more of a random hot pattern (2.2a), at the price of
+  coverage when settings differ (2.2c).
 
-| Name | What it does | Purpose |
-|---|---|---|
-| `opera` | P_s = identity | the baseline |
-| `iso` | one random σ for every switch | must equal Opera in every metric (test of the pipeline) |
-| `naive` | per switch: pick k, solve P_s⁻¹A_kP_s = H with random free choices | NEWPLAN as written; expected to show the coverage loss |
-| `search` | as `naive`, then local search over each P_s **inside the stabilizer of H**: swap two H edges' images, or flip one edge's endpoints. Both moves keep P_s⁻¹A_kP_s = H. Simulated annealing on the objective below. Also searches over k (which dwell shows H) and over which switches carry H. | the real algorithm |
-| `ideal` | a factorization of K_N built to contain H, with H copied r times in place of r − 1 other matchings. Ignores the series hardware. | an upper bound: how much the hardware constraint costs |
-| `hybrid` | u − 1 rotors covering all pairs, plus one static OCS holding H | the equal-hardware baseline (section 1.3) |
+**Menu M3 (stretch):** the menu is designed for a family of traffic patterns, for example rack
+groups or pods.
 
-**Objective for `search`:** maximize direct coverage. Subject to:
-- r copies of H, at their chosen dwells;
-- every slice's low-latency graph connected;
-- union graph of diameter ≤ 2 (RotorLB).
+**Hot-only reference (not a hardware design):** a schedule built freely around the hot
+pattern. It is the upper bound that shows how much the menu restriction costs.
 
-Tie-breaks: lower mean per-slice hop count, then a flatter multiplicity distribution.
+### 3.2 Selection algorithm, run once at t = 0
 
-**Knobs:**
-- r: copies of H, at most u.
-- placement: `spread` (H's dwells staggered so that some switch is on H as often as possible)
-  or `aligned` (several switches on H at once). This matters because RotorLB gives a host only
-  1/u of its NIC per circuit (memo, point 2), so simultaneous copies add per-host bandwidth.
-- h: number of switches that have a B.
-- the number of hot matchings taken from D.
+- **Input:** the predicted demand D (the run's own flows, or a different-seed "history" for the
+  misprediction tests).
+- **Output:** one setting per unit, frozen for the run.
+- **Score:** direct-serviceable hot bytes. Each hot pair's direct capacity is r_ij·(dwell
+  capacity), capped at its demand, so extra copies have diminishing returns. The score is
+  summed over pairs, minus λ × the predicted loss from coverage (the LP throughput drop for
+  uniform traffic, section 4).
+- **Constraints:**
+  - direct coverage ≥ c_min;
+  - every slice's low-latency graph connected;
+  - union graph of diameter ≤ 2, so RotorLB always has a two-hop path;
+  - not all units on the same setting (Godwin).
+- **Search:**
+  - exhaustive over setting multisets where it fits (M1 at 24 racks: 12,376 multisets);
+  - otherwise greedy, then local search (change one unit's setting at a time);
+  - then order the chosen settings over units for `spread` or `aligned` timing of the hot
+    circuits.
+- **Fallback:** the Opera combination, if no combination beats it by a margin on the predicted
+  score.
+- **Knobs:** c_min, λ, K, the menu, `spread | aligned`, and h (number of units that have a B;
+  the rest are fixed on their Opera-combination setting).
 
-### 2.3 Hot-pattern extraction from D
+### 3.3 What "aligned" and "spread" mean
 
-1. S = D + Dᵀ.
-2. Repeat: M = max-weight matching of S (networkx 2.8.8 is in the container). Subtract M's
-   weight, and stop when M's weight is below a fraction θ of the total.
-3. Give the hot matchings copies in proportion to their weight, subject to r ≤ u in total (each
-   switch carries at most one hot matching per dwell slot that it conjugates).
+RotorLB gives a host only 1/u of its NIC per circuit (memo, point 2):
+- **aligned:** several units show the hot pairs in the same slice, so one host can use several
+  circuits at once;
+- **spread:** the hot pairs have some direct circuit as often as possible.
 
-### 2.4 The simulator needs no new code
+Both are tested.
 
-`opera.to_schedule` and `opera.routes_bfs` already take any `OperaLayout`. So a relabeled
-layout gives a schedule and BFS route tables without touching SST. Two things to verify
-(7.2):
-- **Duplicate pairs:** RotorLB and the routing must accept a rack pair connected by more than
-  one switch, in the same slice or in different ones. Nothing in the code assumes otherwise
-  (only symmetry is checked), but no test covers it yet.
-- **The hybrid baseline needs unequal matching counts per switch:** N_m = 1 for the OCS and
-  about (N − 1)/(u − 1) for the rotors. `opera_layout` requires N divisible by u. The
-  generalization will pad with repeated matchings, so that every switch still has the same
-  dwell count.
+### 3.4 Simulator changes
 
----
-
-## 3. Measuring "randomness"
-
-"Random" is a proxy. What Opera's randomness buys is (i) a direct circuit for every pair once
-per cycle, (ii) a good expander in every slice, and (iii) a throughput guarantee for any
-traffic. We measure those directly. All metrics are computed from the layout alone, in seconds
-at 108 racks (`rotortools.seriesrotor.metrics`):
-
-| Metric | Opera's value | Why it matters |
-|---|---|---|
-| **Direct coverage**: fraction of rack pairs with ≥ 1 direct circuit per cycle | 1.0 | uniform bulk traffic, one-hop RotorLB |
-| **Multiplicity spread**: distribution of circuits per pair, its Gini coefficient, and normalized entropy | all 1, Gini 0 | the "randomness" figure Godwin asked for: 0 = Opera-uniform |
-| **Two-hop reachability**: pairs with a direct circuit or a common neighbor in the cycle's union graph | 1.0 | RotorLB uses at most two hops |
-| **Per-slice expander**: mean and maximum hop count over all slices, disconnected slices (reuses `opera.path_length_hist` and `stopgraph`) | ≈ 2.0 mean at 24 racks | low-latency (NDP) latency |
-| **Hot direct share**: circuits per cycle on hot pairs ÷ N | 1/N | the upside |
-| **Throughput bounds** (LP, `lp.rotornet_lp_bw` with `pair_capacity`): (1) uniform all-to-all, (2) the hot pattern, (3) mean and minimum over 20 random permutations | the reference values | "worst case no worse than Opera", checked on random traffic, not just one test |
+None in SST. `opera.to_schedule` and `opera.routes_bfs` take any `OperaLayout`, so a chosen
+configuration is a schedule file plus BFS routes. Two things to verify (7.2):
+- RotorLB and routing must accept a rack pair connected by more than one unit, in the same
+  slice or in different ones. Only symmetry is checked today, and no test covers this.
+- The static-switch baseline needs unequal matching counts per switch. `opera_layout` needs a
+  padded generalization.
 
 ---
 
-## 4. Hardware: switches and fibers
+## 4. Measuring "randomness" once B is set
 
-Counted in switch ports and duplex fiber runs, at Opera's size (108 racks, u = 6):
+"Random" is a proxy. What Opera's randomness buys is:
+- a direct circuit for every pair once per cycle;
+- a good expander in every slice;
+- a throughput guarantee for any traffic.
 
-| Design | Fast rotors | Slow OCS / patch panels | ToR-side fibers | Extra fibers | Total ports vs. Opera |
+We measure those directly, from the layout alone. This takes seconds at 108 racks
+(`rotortools.seriesrotor.metrics`):
+
+| Metric | Opera | Why it matters |
+|---|---|---|
+| **Direct coverage**: fraction of rack pairs with ≥ 1 direct circuit per cycle | 1.0 | uniform bulk traffic |
+| **Multiplicity spread**: Gini coefficient and normalized entropy of circuits per pair | Gini 0 | the single "randomness" number: 0 = Opera-uniform |
+| **Two-hop reachability**: fraction of pairs with a direct circuit or a common neighbor | 1.0 | RotorLB uses at most two hops |
+| **Per-slice expander**: mean and maximum hops over all slices, and disconnected slices | ≈ 2.0 mean at 24 racks | low-latency (NDP) latency |
+| **Hot circuits r**, and hot direct share r/N | 1 | the upside |
+| **LP throughput bounds** (`lp.rotornet_lp_bw` with `pair_capacity`) for uniform traffic, the hot demand, and 20 random permutations (mean and minimum) | reference | "worst case no worse than Opera", checked on traffic other than the test cases |
+
+---
+
+## 5. Hardware: switches and fibers (Opera's size, 108 racks, u = 6)
+
+| Design | Fast rotors | Selector rotors | ToR fibers | Extra fibers | Ports vs. Opera |
 |---|---|---|---|---|---|
 | Opera | 6 × 108 ports | 0 | 648 | 0 | 1.0× |
-| SeriesRotor, B on all switches | 6 × 108 | 6 × 108 | 648 | 648 (B → A) | **2.0×** ports, 2.0× fibers |
-| SeriesRotor, B on h = 2 switches | 6 × 108 | 2 × 108 | 648 | 216 | 1.33× |
-| Hybrid (1 static OCS + 5 rotors) | 5 × 108 | 1 × 108 | 648 | 0 | 1.0× |
-| Opera with more uplinks (u = 12) | 12 × 108 | 0 | 1296 | 0 | 2.0× (and 12-uplink ToRs) |
+| SeriesRotor, B on all units | 6 × 108 | 6 × 108, K settings each | 648 | 648 | **2.0×** |
+| SeriesRotor, B on h = 2 units | 6 × 108 | 2 × 108 | 648 | 216 | 1.33× |
+| Static switch + 5 rotors | 5 × 108 | 1 × 108 (fixed) | 648 | 0 | 1.0× |
+| Opera with u = 12 | 12 × 108 | 0 | 1296 | 0 | 2.0× (and 12-uplink ToRs) |
 
-B on every switch doubles the hardware, and that is not "the same ballpark". Two ways keep the
-design close to Opera's cost:
-- **h = 2 to 3 B switches:** 1.33 to 1.5×, and r ≤ h copies.
-- **Passive patch panels:** if B is reset only by hand or robot, only the fiber count goes up.
-
-The evaluation reports performance against this cost axis, and compares at equal ports:
-- SeriesRotor (h = u) against Opera with u = 12;
-- SeriesRotor (h = 2) against the hybrid.
+Cost notes:
+- A rotor's cost also grows with its number of settings. RotorNet keeps N_m small for that
+  reason. A large menu (M2 with big K) therefore has a hidden cost, reported next to K.
+- **Comparisons at equal ports:**
+  - SeriesRotor with h = u against Opera with u = 12;
+  - SeriesRotor with h = 2 against the static-switch baseline.
 
 ---
 
-## 5. Test plan, in short
+## 6. Test plan
 
-Everything runs at the small sizes used for StopRotor (8 racks/4 switches, 24 racks/6 switches,
-`--quick` flows). Each simulation is under 15 minutes, normally about a minute.
-
-The 108-rack size is covered by graph and LP analysis only, plus at most one SST run if it fits
-in 15 minutes.
+**Sizes:**
+- SST only at 8 racks/4 units and 24 racks/6 units, with `--quick` flows. Each run is under 15
+  minutes, normally about a minute.
+- 108 racks: graph and LP analysis only.
 
 **Hot patterns are drawn independently of the layout.** Isabel's `matching-*` loads were aligned
-to an Opera matching on purpose, to give StopRotor its best case. Here that alignment would
-hand SeriesRotor a free copy.
+to an Opera matching on purpose, to give StopRotor its best case.
 
 | Workload | Tests | Expected |
 |---|---|---|
-| Hot symmetric matching (1 elephant per rack, and all 6 hosts per rack), 5 / 20 MB | the upside | series beats Opera, about +25% at 24 racks with r = 6 |
-| Hot rack derangement (`rack` pairing) | hot traffic that isn't a matching | smaller gain; needs ≥ 2 hot matchings |
-| Hot pattern mispredicted (schedule built for H, traffic on H′) | wrong prediction | close to Opera; the loss comes from coverage |
-| Shuffle 100 KB all-to-all | uniform traffic | within noise of Opera only with `search`, not `naive` |
-| `host-f75` random partners | unstructured | within noise of Opera |
-| Datamining / Websearch `--quick` | low-latency and mixed traffic | low-latency p99 within noise of Opera |
-| Hot matching + Datamining background | Isabel's case where StopRotor lost | gain on the elephants, background unharmed |
+| Hot random matching (1 elephant per rack, and all hosts per rack), 5 and 20 MB | the main case | small gain with M1 (2.2a), more with a large M2 |
+| A few hot racks (each sends all its hosts to one partner) | structured hot set | the best case: several units cover the same pair |
+| Hot rack derangement | hot traffic that isn't a matching | between the two above |
+| Mispredicted (settings chosen from a different seed) | wrong prediction | close to Opera; any loss comes from coverage |
+| Shuffle 100 KB all-to-all | uniform | equal to Opera through the fallback; the cost of the other combinations is measured |
+| `host-f75` random partners | unstructured | equal to Opera through the fallback |
+| Datamining and Websearch `--quick` | mixed traffic, low latency | low-latency p99 within noise |
+| Hot matching + Datamining 25% background | Isabel's case where StopRotor lost | gain on the elephants, background unharmed |
 
-**"Noise" is measured, not assumed:** Opera is run on 3 layout seeds, and its spread sets the
-band for "no worse than Opera". The same workloads also run with StopRotor's best rule
-(`sum-n1-w2+ha+hb`), so the two ideas are compared directly.
+**"Noise"** is the spread of Opera over 3 layout seeds. The same workloads also run with
+StopRotor's best rule (`sum-n1-w2+ha+hb`).
