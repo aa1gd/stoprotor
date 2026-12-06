@@ -305,3 +305,23 @@ Opera baselines, and quick tests only. Full Tier 2 evaluation still requires a l
 - The prepared manifest pins the current committed code and records baseline provenance. A
   parameter-hash match alone does not establish compatibility with arbitrary model changes;
   these baseline reuses rely on the verified preservation of Opera in D24.
+
+## D26 (2026-12-06) — Publish corrected evaluation summaries and all retained raw outputs
+Isabel authorized preparing the report/CSVs/plots, fast-forwarding the parent 5.7 feature
+branch, and pushing it, explicitly including large raw outputs. No PR or merge into main.
+- Curated tables use nine corrected Tier 1 max cases instead of the superseded originals.
+  Reused references are identified and do not inflate unique-case or simulation counts.
+  Retain unknown legacy counters as missing, and label incomplete-flow statistics censored.
+- Store the complete retained local-runs tree in lossless tar/gzip archives split into
+  ordinary Git files of at most 48 MiB each. No raw files are downsampled or omitted.
+  This follows the user's explicit raw-output publication request in place of the usual
+  repository guideline to omit large raw data. Original local results are not moved or edited.
+- Include per-file, per-part, and whole-archive SHA-256 hashes. A streaming verifier checks
+  every original file. The restore command rejects unsafe paths, links, duplicate members,
+  corrupted parts, and attempts to overwrite different local content; identical files are
+  safe to keep. No Git LFS setup is required to obtain the actual archived bytes.
+- Keep browsable summaries/plots separate from raw historical artifacts. Absolute paths and
+  pinned source commits inside historical manifests are preserved as provenance; archived
+  prepared launch scripts must not be run blindly from a newer checkout.
+- Full simulation execution is complete, but published Clos/expander overlays and partner
+  sign-off remain outstanding. This publication does not mark PLAN 5.7 fully accepted.

@@ -1,0 +1,19 @@
+{
+  "unique_cases": 81,
+  "stoprotor_comparisons": 69,
+  "full_simulations_executed": 90,
+  "authoritative_max": "Nine corrected max runs replace old max results in curated tables; both versions remain in raw archive.",
+  "input_sources": {
+    "local-runs/stoprotor-evaluation-20261205-v1": "40a6b659cc4563e6f1c8c95527f40dae2ef8e50b",
+    "local-runs/tier1-max-accounting-20261206-v1": "59e312a95ea0e1374f1f6b466ca19fc0a440570f",
+    "local-runs/stoprotor-tier2-20261206-v1": "524e31c81e6158c6536731a16bec42e91ea8bb16",
+    "local-runs/stoprotor-tier3-20261206-v1": "524e31c81e6158c6536731a16bec42e91ea8bb16",
+    "local-runs/stoprotor-supplemental-20261206-v1": "524e31c81e6158c6536731a16bec42e91ea8bb16"
+  },
+  "raw_files": 4990,
+  "raw_bytes": 687120938,
+  "archive_bytes": 184798284,
+  "archive_parts": 4,
+  "new_tier2_capped_case": "datamining@25 / sum-n3-nobump+ha+hb: 14 unfinished 1 GB flows",
+  "diagnostic_replay_plan_only": "websearch-outlier-replay-preparation-20261206-v1; no new packet replay was run"
+}

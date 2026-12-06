@@ -1006,3 +1006,34 @@ Format:
     only copied Opera baseline results, pending-case manifest, and launch instructions.
 - Full Tier 2 remains unstarted. Original Opera per-rack diagnostics were not retained and
   cannot be reconstructed by copying; their provenance/absence is recorded explicitly.
+
+## 2026-12-06 — P5.7: Full evaluations, supplemental comparisons, and complete results publication
+- Author/session: Isabel (Codex). Full evaluations and supplemental cases were explicitly
+  authorized in separate stages. The latest authorization includes report/CSV/plot
+  preparation, all retained raw outputs, and consolidation/push of the parent feature
+  branch. No PR or merge into main; original local results remain preserved.
+- Full executions: 45 original Tier 1, nine corrected max reruns, 24 new Tier 2, six Tier 3,
+  and six supplemental cases. Curated data has 81 unique cases (69 StopRotor comparisons);
+  copied baseline rows are not additional simulations. Corrected max replaces old max in
+  curated summaries while both versions remain available in the raw archive.
+- Main findings: sum-w2 improves over sum-w1 at all six mixed-workload loads; Opera remains
+  faster on five and Websearch 10% is near parity. Aligned elephants improve by 10.9% with
+  one flow/rack and 3.2% with six. Random-rack sum-w1 equals Opera with zero holds. The
+  Websearch 30 MB pair is byte-identical with zero holds. Max-w2 Websearch 5% improves mean
+  and p99 but shifts a severe individual-flow delay, preserving the mean/tail tradeoff.
+- Tier 2 three-held/no-bumping Datamining stops at 2 s with 14 unfinished 1 GB flows; its
+  mean is censored. All twelve Tier 3/supplemental cases complete all 122,914 flow instances.
+  Their batch takes 124.1 min, peaks at 8.461 GiB, and has no swap/OOM, switch drops,
+  no-route events, or RTOs. NIC boosting and whole-dwell behavior were not changed.
+- Added `docs/results/stoprotor.md` and `results/stoprotor/evaluation-20261206/`: all run
+  metrics, matched comparisons, per-size/hop/connectivity statistics, resource/provenance
+  records, and regenerated plots using corrected data. Existing local result bytes are
+  archived losslessly with per-file/part/archive checksums, including all retained raw
+  outputs, quick checks, and earlier diagnostic evidence.
+- Added safe streaming archive verification/restoration and a saved-data publication
+  builder. Archive/reporting tests: 15 passed. Verification reads every archived file and
+  confirms the original local files remain identical. No new simulations were launched
+  for publication; the separately proposed outlier packet replay remains unrun.
+- Parent integration target: `phase5/5.7-stop-on-completion`, retaining completion support,
+  the accounting correction, and Tier 2 reporting commits by fast-forward. Main is untouched.
+  Partner sign-off and published electrical-baseline overlays remain pending for 5.7.

@@ -5,3 +5,5 @@
 *.pdf binary
 *.png binary
 *.jpg binary
+# Lossless raw evaluation archives: keep split compressed parts byte-exact.
+results/stoprotor/evaluation-20261206/archive/*.part* binary
