@@ -117,6 +117,7 @@ RlbMaster::handle(SST::Event* ev, int rack)
     auto* de = static_cast<DataEvent*>(ev);
     if ( de->kind != DataEvent::RLB_REPORT ) getSimulationOutput().fatal(CALL_INFO, 1, "RlbMaster: unexpected event\n");
     if ( reports_ == 0 ) { // new round: clear what the last round filled in
+        flow_queues_.clear();
         for ( auto [h, d] : touched_ ) {
             queues_[h].nonlocal[d] = 0;
             queues_[h].local[d]    = 0;
@@ -135,6 +136,12 @@ RlbMaster::handle(SST::Event* ev, int rack)
         maxflow_nl_[h][d]      = static_cast<int>(de->vec[i + 4]);
         maxflow_l_[h][d]       = static_cast<int>(de->vec[i + 5]);
         touched_.emplace_back(h, d);
+    }
+    for ( size_t i = 0; i + 4 < de->rlb_flow_runs.size(); i += 5 ) {
+        const auto& v = de->rlb_flow_runs;
+        const int h = rack * hpr_ + static_cast<int>(v[i]);
+        flow_queues_[{ h, static_cast<int>(v[i + 2]), static_cast<int>(v[i + 1]) }]
+            .append(v[i + 3], static_cast<int>(v[i + 4]));
     }
     delete de;
     if ( ++reports_ == n_racks_ ) {
@@ -196,6 +203,13 @@ RlbMaster::decideSwitch(int s, uint64_t now)
         for ( const auto& cm : out[h] ) {
             int& q = (cm.nonlocal ? queues_[h].nonlocal : queues_[h].local)[cm.queue];
             q = std::max(0, q - cm.pkts);
+            // Keep max on the same post-allocation snapshot as the existing sum/waiting.
+            // Updating only min(old_max, q) is incorrect when a FIFO contains several flows.
+            auto& flows = flow_queues_.at({ h, cm.nonlocal, cm.queue });
+            // Multiple indirect grants can exhaust a queue: preserve the existing sum's
+            // zero clamp (and the host's empty-FIFO behavior), without changing grants.
+            flows.consume(std::min(cm.pkts, flows.size()));
+            (cm.nonlocal ? maxflow_nl_[h][cm.queue] : maxflow_l_[h][cm.queue]) = flows.largest();
         }
     for ( int r = 0; r < n_racks_; r++ ) {
         DataEvent* c = nullptr;

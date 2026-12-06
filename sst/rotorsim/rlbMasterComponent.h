@@ -12,6 +12,7 @@
 #include "events.h"
 #include "liveRoutes.h"
 #include "rlbMaster.h"
+#include "rlbFlowQueue.h"
 #include "schedule.h"
 #include "stopCore.h"
 
@@ -23,6 +24,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace rotorsim {
@@ -95,6 +97,8 @@ private:
     std::vector<SST::Link*>             links_;
     std::vector<rlb::HostQueues>        queues_;
     std::vector<std::vector<int>>       maxflow_nl_, maxflow_l_; // [host][dst host] largest single flow (packets)
+    // Sparse FIFO copies used only for accounting; never affect allocations or host queues.
+    std::map<std::tuple<int, int, int>, rlb::FlowQueueSnapshot> flow_queues_; // host, nonlocal, dst
     std::vector<std::pair<int, int>>    touched_;
     int      reports_ = 0;
     uint64_t rounds_ = 0, commitments_ = 0;

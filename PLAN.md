@@ -776,6 +776,15 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   time limit; quick runs and the automated suite pass. Evidence: `tests/python/test_completion.py`
   and the progress log. Full-scale evaluation remains unchecked and awaits its existing go-ahead.
 
+#### Post-commit largest-flow accounting correction (Isabel; D24)
+- Isolated on `phase5/5.7-fix-leftover-accounting`, from completion-support commit `40a6b65`.
+- Preserve post-allocation sum/waiting and all RotorLB allocations. Recompute max from a FIFO
+  flow snapshot after reserving those same commitments, including split/interleaved flow runs.
+- Keep NIC boosting and whole-dwell switching unchanged. Preserve existing results and use
+  separate quick-validation artifacts. No Tier 2/full evaluation, push, PR, or merge in scope.
+- Validation: FIFO accounting unit tests, SST mismatch regression, and comparison with retained
+  pre-fix packet results and hold decisions. Full-scale acceptance remains unchecked.
+
 ### ☐ 5.8 *(Optional)* Visualizer: a stop/resume scenario
 - A small scenario: 8 racks, 4 switches, one elephant flow.
 - It shows a switch entering `STOPPED`, the live-map paths around it, and its resume with a

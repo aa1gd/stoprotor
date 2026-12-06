@@ -934,3 +934,38 @@ Format:
     and bounded desktop benchmark evidence remain above; no C++/Python model changes were
     introduced during launch preparation. `git diff --check` passes.
 - Pending: explicit full-run go-ahead. Nothing pushed, no PR opened, nothing merged.
+
+## 2026-12-06 — P5.7: correct post-commit max accounting, preserve sum (D24)
+- Author/session: Isabel (Codex). Authorized a separate accounting-fix branch and quick tests;
+  NIC boosting, existing results, and whole-dwell behavior remain unchanged. No Tier 2,
+  full reevaluations, push, PR, or merge.
+- Branch: `phase5/5.7-fix-leftover-accounting`, from `40a6b65`.
+- Done:
+  - Carry coalesced FIFO flow runs in the internal RLB report, retaining integer flow IDs.
+    Mirror assigned prefixes at the master and recompute the exact largest per-queue flow
+    remaining after commitments, alongside the existing post-allocation sum/waiting.
+  - Handle interleaved runs, partial consumption, empty queues, and the allocator's existing
+    zero clamp when indirect grants exhaust a queue. Allocations and NIC dispatch are not changed.
+  - Correct the logged max in sum/Opera runs without changing their stopping decisions.
+- Evidence (Windows Docker wrapper; new artifacts only):
+  - `tests/rotorsim/run.sh`: all C++ unit and SST scenario checks passed. Final accounting
+    unit binary also passed after adding the 64-bit identity check, including 100 randomized
+    FIFO suffix cases checked against a packet-level oracle.
+  - `python3 -m pytest -q --tb=short tests/python`: **187 passed**, 273.20 s. The SST mismatch
+    regression covers both metrics with one/two threads. At 0.5 ms both metrics now correctly
+    report 988 packets, rather than max retaining the pre-commit 1,069-packet report.
+  - Nine isolated diagnostic replays passed; all flows completed and no max > sum remains.
+    In all seven non-max cases, FCT/rack CSVs and packet traces match the pre-fix files byte
+    for byte; controller/decision fields match except the corrected max diagnostic column.
+  - `run_all.py --tier 1 --quick --stop-on-completion --jobs 1`: all 30 cases completed every
+    flow; the elephant comparison gate and quick connectivity analysis passed.
+  - All 24 quick sum/Opera FCT files match their retained pre-fix counterparts byte for byte;
+    all common summary fields except wall time/process memory match. Across all 30 quick
+    decision logs, **10,657 rows, zero max > sum violations**.
+  - Tier 1 and prior diagnostic result hashes were verified unchanged. Separate artifacts:
+    `local-runs/accounting-fix-validation-20261205-v1/` (logs, comparisons, raw replays, quick
+    outputs, and report). Existing `.cache`/`local-runs` evaluation outputs were not reused
+    as writable destinations. `git diff --check` passes.
+- Limits: full max-policy results still describe the old implementation; their reevaluation
+  is not in this authorization. Full-scale FIFO-report processing cost is not benchmarked.
+  Tier 2 remains unstarted; full-scale acceptance and partner sign-off remain pending.

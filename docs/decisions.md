@@ -259,3 +259,26 @@ and a local commit. This authorizes preparation only: full runs still await a se
   config/load, not the parameter hash. Retain a manifest with input/parameter hashes and the
   local source commit. The prepared command uses a 24 GiB cap, five jobs, completion mode,
   and the existing elephant gate; it does not bypass the full-scale authorization requirement.
+
+## D24 (2026-12-06) — Align max with the existing post-commit sum snapshot
+Isabel requested an isolated accounting fix, preserving sum behavior, NIC boosting, and all
+existing results. The diagnostic replay reproduced `max = 1069` packets while `sum = 988`:
+the largest-flow report was not reduced by the 81-packet allocation already removed from sum.
+- Keep the existing order: receive reports, allocate RotorLB commitments, then decide holds.
+  Sum/waiting, allocations, random draws, NIC dispatch, and whole-dwell timing are unchanged.
+- Reports additionally carry compact FIFO flow runs as integer tuples (host, final destination,
+  local/nonlocal, flow ID, packet count). Adjacent same-flow runs are coalesced regardless of
+  packet sequence; their FIFO flow identity is sufficient for this accounting snapshot.
+- The master mirrors each queue's assigned FIFO prefix and recomputes the largest remaining
+  per-queue flow. Separated runs of the same flow are counted together. Do not merely clamp
+  the old maximum or subtract every commitment from whichever flow was previously largest.
+- Multiple indirect grants may exhaust a queue; mirror the existing total's zero clamp and
+  host empty-queue behavior rather than changing or rejecting those allocations.
+- Both logged metrics now refer to post-allocation queues. For sum/Opera runs only the logged
+  `leftover_max` diagnostic may change; packet results and stopping decisions must remain equal.
+  The existing per-queue meaning of max (not a new network-wide per-flow aggregation) is kept.
+- The report extension is internal to SST events and serialized with integer flow IDs. No
+  persisted trace-schema or workload/configuration changes are required. FIFO reporting adds
+  control-data processing, so full-scale runtime impact is not established by small tests.
+- Old Tier 1 and replay results remain immutable. New max-policy results belong to this
+  implementation version; full max reevaluation and Tier 2 are not authorized by this fix.
