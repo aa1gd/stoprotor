@@ -78,6 +78,9 @@ public:
     uint64_t created_ps = 0;
     uint16_t hops       = 0;
     std::vector<double> vec; // RLB_OFFER / RLB_ACCEPT per-destination-rack vectors
+    // RLB_REPORT only: FIFO runs (local host, final host, nonlocal, flow id, packets).
+    // Integer ids avoid loss of precision; adjacent same-flow runs may be coalesced.
+    std::vector<int64_t> rlb_flow_runs;
     // Packet mode (Opera; design §7): source route chosen by the first ToR from the per-slice
     // route table (a list of rotor switches, i.e. uplinks), the slice it was chosen in, and the
     // next position in it. flow_bytes/flow_start_ps let the receiver detect flow completion.
@@ -115,6 +118,7 @@ public:
         SST_SER(created_ps);
         SST_SER(hops);
         SST_SER(vec);
+        SST_SER(rlb_flow_runs);
         SST_SER(route);
         SST_SER(slice);
         SST_SER(route_pos);

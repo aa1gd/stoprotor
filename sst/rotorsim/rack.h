@@ -23,6 +23,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,6 +49,7 @@ public:
         { "outdir", "If set, write <outdir>/rack<id>_rx.csv and rack<id>_summary.csv", "" },
         { "trace", "Write <outdir>/rack<id>.jsonl trace records (docs/trace-format.md)", "0" },
         { "mode", "fluid (RotorNet fluid model) or packet (Opera packet model, design §7)", "fluid" },
+        { "stop_on_completion", "Packet mode: end when all input inter-rack flows are delivered; stop-at remains a limit", "0" },
         { "hosts_per_rack", "Packet mode: hosts per rack", "6" },
         { "host_rate", "Packet mode: host NIC / downlink rate", "10Gb/s" },
         { "mtu", "Packet mode: max packet bytes", "1500" },
@@ -118,6 +120,7 @@ private:
     void onData(DataEvent* de, int uplink);
     void sendProbes(const CircuitEvent* ce, int uplink);
     void setupPacketMode(SST::Params& params);
+    void onFlowComplete(uint64_t flow_id);
     void handleTimer(SST::Event* ev);
     void handleRlb(SST::Event* ev);
     void writeOutputs();
@@ -147,6 +150,9 @@ private:
 
     // packet mode
     bool                          packet_mode_ = false;
+    bool                          stop_on_completion_ = false;
+    std::set<uint64_t>             pending_receives_; // includes flows whose start time is in the future
+    uint64_t                      expected_flows_ = 0, last_completion_ps_ = 0;
     std::unique_ptr<PacketEngine> engine_;
     SST::Link*                    timer_ = nullptr;
     SST::Link*                    rlb_link_ = nullptr;

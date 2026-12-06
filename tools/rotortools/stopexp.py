@@ -18,6 +18,7 @@ raw FCT / stops / slices files under raw/ (gitignored).
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import resource
 import shutil
@@ -99,6 +100,14 @@ def standard_configs(p: dict) -> dict[str, tuple[set[int], dict | None]]:
     return out
 
 
+def run_matrix(p: dict, tiers: set[int], only_configs=None, only_loads=None) -> list:
+    """The nominal matrix, before completed results are skipped (shared with preparation)."""
+    loads = {str(k): v for k, v in p["loads"].items()}
+    return [(name, cfg, load) for name, (ctiers, cfg) in standard_configs(p).items()
+            if not only_configs or name in only_configs for load in loads
+            if (not only_loads or load in only_loads) and tiers & ctiers & set(loads[load].get("tiers", ctiers))]
+
+
 # --------------------------------------------------------------------------- network and flows
 def network(p: dict, raw: Path):
     """(schedule, routes dir, slice_ns, n_slices, layout)."""
@@ -160,10 +169,15 @@ def run_one(p: dict, name: str, cfg: dict | None, load, lcfg: dict, raw: Path, n
     t0 = time.time()
     r = run_packet(sch, routes, flows, slice_ns, n_slices, f"{stop_ms}ms", rlb=True, lowlat_cutoff=cutoff,
                    rlb_epsilon_ns=p.get("rlb_epsilon_ns"), seed=p["seed"], util_period_ns=p.get("util_period_ns", 1_000_000),
-                   workdir=work, timeout_s=12 * 3600, stoprotor=cfg_run)
+                   workdir=work, timeout_s=12 * 3600, stoprotor=cfg_run,
+                   stop_on_completion=p.get("stop_on_completion", False))
     wall = time.time() - t0
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
+    # Retain diagnostics before the temporary SST directory is removed. No packet tracing needed.
+    r.racks.to_csv(raw / f"racks_{tag}.csv", index=False)
+    (raw / f"stdout_{tag}.txt").write_text(r.stdout)
     r.fct.to_csv(raw / f"fct_{tag}.csv", index=False)
+    (raw / f"termination_{tag}.json").write_text(json.dumps(r.termination, indent=2) + "\n")
     if r.util is not None:
         r.util.to_csv(raw / f"util_{tag}.csv", index=False)
     if r.stops is not None:
@@ -180,13 +194,20 @@ def run_one(p: dict, name: str, cfg: dict | None, load, lcfg: dict, raw: Path, n
     small = r.fct[~bulk]
     big = r.fct[bulk]
     row = {"config": name, "load": load, "flows": len(flows), "flows_done": len(r.fct),
+           "result_origin": "simulated",
            "gbytes": round(flows.size_bytes.sum() / 1e9, 3), "wall_min": wall / 60, "peak_mb_so_far": peak,
            "lowlat_mean_ms": small.fct_ms.mean(), "lowlat_p99_ms": small.fct_ms.quantile(0.99) if len(small) else np.nan,
            "bulk_mean_ms": big.fct_ms.mean(), "bulk_p99_ms": big.fct_ms.quantile(0.99) if len(big) else np.nan,
            "bulk_max_ms": big.fct_ms.max(), "switch_drops": r.switch_drops, "rto_events": int(tot.rto_events),
            "rlb_nacks": int(tot.get("rlb_nacks", 0)), "no_route": int(tot.no_route),
+           "rlb_expired": int(tot.get("rlb_expired", 0)),
+           "rlb_rerelayed": int(tot.get("rlb_rerelayed", 0)),
            "max_queue_bytes": float(r.racks.max_queue_bytes.astype(float).max())}
     c = r.controller or {}
+    row.update({"termination_reason": r.termination["reason"], "end_ms": r.termination["end_ms"],
+                "last_completion_ms": r.termination["last_completion_ms"],
+                "flows_unfinished": r.termination["flows_unfinished"],
+                "stop_on_completion": r.termination["stop_on_completion"]})
     row.update({"holds": c.get("holds", 0), "bumps": c.get("bumps", 0), "max_held": c.get("max_held", 0)})
     sb = c.get("slices_by_held", {})
     total = sum(sb.values()) or 1
@@ -239,42 +260,65 @@ def per_size_table(p: dict, raw: Path, runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def plot(p: dict, ps: pd.DataFrame, runs: pd.DataFrame, out: Path) -> None:
-    """Per load: 99th-percentile FCT vs flow size for Opera and the Tier 1 configs; one bar panel of mean bulk FCT per config for all-bulk workloads."""
+    """Plot every configuration present, including Tier 2 and runs without an Opera baseline."""
     import matplotlib.pyplot as plt
-    if ps.empty:
+    if ps.empty or runs.empty:
         return
     wl = p["workload"]
     loads = list(dict.fromkeys(runs.load.astype(str)))
-    tier1 = [c for c, (ts, _) in standard_configs(p).items() if 1 in ts]
-    show = [c for c in tier1 if c in set(runs.config)][:1 + len(ex.SERIES)]
-    colors = dict(zip(show, [ex.INK] + ex.SERIES))
-    markers = dict(zip(show, ["o", "s", "^", "D", "v", "P"]))
+    present = set(runs.config)
+    show = [c for c in standard_configs(p) if c in present]
+    show += [c for c in dict.fromkeys(runs.config) if c not in show]
+    unfinished = (runs.flows_unfinished if "flows_unfinished" in runs else
+                  runs.flows - runs.flows_done if {"flows", "flows_done"} <= set(runs) else
+                  pd.Series(0, index=runs.index))
+    incomplete = set(runs.loc[unfinished.fillna(0).gt(0), "config"])
+    colors, markers, styles = {}, {}, {}
+    symbols = ["s", "^", "D", "v", "P", "X", "<", ">", "h", "*"]
+    for i, c in enumerate(c for c in show if c != "opera"):
+        colors[c] = ex.SERIES[i % len(ex.SERIES)]
+        markers[c] = symbols[i % len(symbols)]
+        styles[c] = ["-", "--", "-.", ":"][(i // len(symbols)) % 4]
+    if "opera" in present:
+        colors["opera"], markers["opera"], styles["opera"] = ex.INK, "o", "-"
     if wl in SIZES_CSV:
-        fig, axes = plt.subplots(1, len(loads), figsize=(4.3 * len(loads), 4.6), dpi=150, squeeze=False, sharey=True)
+        ncol = min(len(show), 3)
+        rows = -(-len(show) // ncol)
+        height = 4.3 + 0.3 * rows
+        fig, axes = plt.subplots(1, len(loads), figsize=(max(4.3 * len(loads), 3.3 * ncol), height),
+                                 dpi=150, squeeze=False, sharey=True)
         axes = axes[0]
         fig.patch.set_facecolor(ex.SURFACE)
         for ax, load in zip(axes, loads):
             for c in show:
                 d = ps[(ps.config == c) & (ps.load.astype(str) == load) & ps.n.gt(0)]
-                ax.plot(d["size"], d.p_ms * 1e3, "-", marker=markers[c], color=colors[c], lw=1, ms=5, mfc="none",
-                        label=c)
+                if d.empty:
+                    continue
+                ax.plot(d["size"], d.p_ms * 1e3, styles[c], marker=markers[c], color=colors[c], lw=1, ms=5, mfc="none",
+                        label=c + (" *" if c in incomplete else ""))
             ax.axvline(p.get("cutoff_bytes", 15e6), color=ex.INK_MUTED, lw=1, ls=":")
             ax.set_xscale("log"); ax.set_yscale("log")
             ex.style_axes(ax, "Flow size (bytes)", "99th pct. FCT (µs)" if ax is axes[0] else "")
             ax.set_title(f"{wl}, {load}% load", color=ex.INK, fontsize=10)
-        h, l = axes[0].get_legend_handles_labels()
-        ncol = min(len(show), 3 * len(loads))
-        rows = -(-len(show) // ncol)
-        fig.tight_layout(rect=(0, 0.05 + 0.05 * rows, 1, 1))
-        fig.legend(h, l, loc="lower center", ncol=ncol, fontsize=9, frameon=False)
+        legend = {}
+        for ax in axes:
+            h, labels = ax.get_legend_handles_labels()
+            legend.update(zip(labels, h))
+        fig.tight_layout(rect=(0, (0.3 * rows + 0.35) / height, 1, .93 if incomplete else 1))
+        if legend:
+            fig.legend(list(legend.values()), list(legend), loc="lower center", ncol=ncol, fontsize=9, frameon=False)
     else:
-        fig, ax = ex.new_figure(max(6.4, 0.45 * runs.config.nunique() + 2), 4.4)
+        fig, ax = ex.new_figure(max(8.0, 0.45 * runs.config.nunique() + 2), max(4.4, 0.36 * len(runs) + 1.3))
         d = runs.sort_values("bulk_mean_ms")
         y = np.arange(len(d))
-        ax.barh(y, d.bulk_mean_ms, color=[ex.INK if c == "opera" else ex.SERIES[0] for c in d.config], height=0.6)
-        ax.set_yticks(y, [f"{c} @ {l}" for c, l in zip(d.config, d.load)], fontsize=7)
+        ax.barh(y, d.bulk_mean_ms, color=[colors[c] for c in d.config], height=0.6)
         ex.style_axes(ax, "Mean flow completion time (ms)", "")
-        ax.set_title(f"{wl}: mean FCT per configuration (Opera in dark)", color=ex.INK, fontsize=10)
+        ax.set_yticks(y, [f"{c} @ {l}" + (" *" if c in incomplete else "")
+                         for c, l in zip(d.config, d.load)], fontsize=8)
+        ax.set_title(f"{wl}: mean FCT per configuration\n(Opera in dark)", color=ex.INK, fontsize=10)
+        fig.tight_layout(rect=(0, 0, 1, .93 if incomplete else 1))
+    if incomplete:
+        fig.suptitle("* Incomplete run: statistics include completed flows only", fontsize=9, color=ex.INK)
     fig.savefig(out / f"{wl}.png", facecolor=fig.get_facecolor())
     plt.close(fig)
 
@@ -283,6 +327,8 @@ def plot(p: dict, ps: pd.DataFrame, runs: pd.DataFrame, out: Path) -> None:
 def main_for(script_file: str) -> None:
     ap = argparse.ArgumentParser(description="StopRotor evaluation (docs/stoprotor-runbook.md)")
     ap.add_argument("--quick", action="store_true", help="small network (24 racks), short runs")
+    ap.add_argument("--stop-on-completion", action="store_true",
+                    help="end when all input flows finish; existing simulation limits remain safeguards")
     ap.add_argument("--tier", type=int, nargs="*", default=None, help="tiers to run (default: params 'tiers')")
     ap.add_argument("--configs", nargs="*", help="run only these configuration names")
     ap.add_argument("--loads", nargs="*", help="run only these loads")
@@ -293,16 +339,19 @@ def main_for(script_file: str) -> None:
     p, out = ex.load_params(script_file)
     if a.quick:
         p.update(p["quick"])
+    p["stop_on_completion"] = a.stop_on_completion
+    # Separate resume records/raw files from fixed-window runs and from the other network size.
+    # Never let a quick completion run cause a full completion run to be skipped.
+    if a.stop_on_completion:
+        out = out / ("completion-quick" if a.quick else "completion")
+        out.mkdir(parents=True, exist_ok=True)
     raw = out / "raw"
     raw.mkdir(exist_ok=True)
-    configs = standard_configs(p)
     tiers = set(a.tier or p.get("tiers", [1]))
     loads = {str(k): v for k, v in p["loads"].items()}
     # A load may restrict itself to some tiers (e.g. the Tier 2 sweeps run at one load only).
     # A run happens if some requested tier lists both the config and the load.
-    todo = [(name, cfg, load) for name, (ctiers, cfg) in configs.items()
-            if not a.configs or name in a.configs for load in loads
-            if (not a.loads or load in a.loads) and tiers & ctiers & set(loads[load].get("tiers", ctiers))]
+    todo = run_matrix(p, tiers, a.configs, a.loads)
     runs_csv = out / "runs.csv"
     runs = pd.read_csv(runs_csv) if runs_csv.exists() and (a.replot or not a.quick) else pd.DataFrame()
     if a.list:
@@ -327,6 +376,11 @@ def main_for(script_file: str) -> None:
                 row = fut.result()
                 with lock:
                     runs = pd.concat([runs, pd.DataFrame([row])], ignore_index=True)
+                    # Reused older baselines have unknown diagnostics. Nullable integers keep
+                    # those blank while preventing float_format from rounding new counters.
+                    for counter in ("rlb_expired", "rlb_rerelayed"):
+                        if counter in runs:
+                            runs[counter] = pd.array(runs[counter], dtype="Int64")
                     runs.to_csv(runs_csv, index=False, float_format="%.5g")
     if not len(runs):
         return
@@ -339,5 +393,6 @@ def main_for(script_file: str) -> None:
     plot(p, ps, runs, out)
     with pd.option_context("display.width", 220, "display.max_columns", 30):
         cols = [c for c in ["config", "load", "flows_done", "flows", "bulk_mean_ms", "bulk_p99_ms", "lowlat_p99_ms",
+                            "flows_unfinished", "termination_reason", "end_ms",
                             "holds", "max_held", "frac_slices_held", "wall_min"] if c in runs.columns]
         print(runs[cols].round(3).to_string(index=False))

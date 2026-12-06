@@ -221,3 +221,107 @@ Godwin chose the slim run list after the small-scale comparison (memo `docs/stop
   `stopexp.parse_config` turns `<metric>-n<k>[-nobump][-X<size>][-w<w>][+ha][+hb]` into
   options. What is listed is exactly what runs and what `runs.csv` calls it. `matrix` and
   `matrix.rlb_changes` are gone.
+
+## D22 (2026-12-05) — Optional termination after all application flows are delivered
+Isabel authorized completion-based termination, with the existing simulation-time limit as a
+safeguard, without changing whole-dwell holds or launching full-scale evaluations.
+- `stop_on_completion` is off by default. Packet configs and the StopRotor experiment runners
+  expose `--stop-on-completion`. No workload parameters or deadlines change.
+- Each destination Rack counts its input inter-rack flows, including future starts, and uses
+  SST's primary-component exit API to keep the simulation alive until all have arrived. SST
+  coordinates the racks, including across threads; no new global controller is needed.
+- Completion means delivery of all application payload, as for FCT, not draining final ACKs,
+  PULLs or other control traffic. Intra-rack flows remain outside the network model.
+- The maximum simulated time still ends stalled/incomplete runs. Outputs include actual end
+  time, last delivery time, completion counts and `all_flows_completed` / `time_limit` reason.
+- Completion-mode experiment outputs use `completion/` (or `completion-quick/`) within each
+  workload's results directory so resume records cannot replace/reuse fixed-window or other-size
+  runs. Fixed-duration reproduction and trace-generation behavior remains the default.
+- Time-series consumers must use the observed duration. The last utilization bin can be
+  partial (`duration_ms`); slice statistics remain samples, not exact held-time integrals.
+
+## D23 (2026-12-05) — Prepare full evaluation with dataset-informed maximum times
+Isabel requested the recommended maximums, serial input prefetch, a fresh results root,
+and a local commit. This authorizes preparation only: full runs still await a separate go-ahead.
+- Keep arrival windows, input seeds, classifiers, policies and whole-dwell holds unchanged.
+  Increase only drain/stop limits: Datamining 10/25/40% ends at 2/2/3 s; Websearch 1/5/10%
+  at 1.2/1.2/1.4 s; shuffle at 200 ms; dense Tier 3 elephant pairings at 1.2 s. Tier 1
+  elephant limits stay 600 ms; quick Datamining remains 200 ms.
+- The Websearch 30 MB control pair shares the 5% load entry, so both controls inherit its
+  1.2 s maximum rather than introducing per-config timing behavior. Completion mode ends
+  the controls as soon as their unchanged workload finishes.
+- The 40% Datamining source-host bound is 1.717 s (one source sends two 1 GB flows), so
+  the prior 0.7 s maximum could not finish every flow, even without network contention.
+- Prefetch the six Datamining/Websearch inputs in one serial `operasim.published` call.
+  Parallel first-use Git checkouts in that helper are not synchronized. Verify the files
+  against their pinned Git blobs before launch.
+- Use a fresh, versioned result root when changing limits because resume keys contain only
+  config/load, not the parameter hash. Retain a manifest with input/parameter hashes and the
+  local source commit. The prepared command uses a 24 GiB cap, five jobs, completion mode,
+  and the existing elephant gate; it does not bypass the full-scale authorization requirement.
+
+## D24 (2026-12-06) — Align max with the existing post-commit sum snapshot
+Isabel requested an isolated accounting fix, preserving sum behavior, NIC boosting, and all
+existing results. The diagnostic replay reproduced `max = 1069` packets while `sum = 988`:
+the largest-flow report was not reduced by the 81-packet allocation already removed from sum.
+- Keep the existing order: receive reports, allocate RotorLB commitments, then decide holds.
+  Sum/waiting, allocations, random draws, NIC dispatch, and whole-dwell timing are unchanged.
+- Reports additionally carry compact FIFO flow runs as integer tuples (host, final destination,
+  local/nonlocal, flow ID, packet count). Adjacent same-flow runs are coalesced regardless of
+  packet sequence; their FIFO flow identity is sufficient for this accounting snapshot.
+- The master mirrors each queue's assigned FIFO prefix and recomputes the largest remaining
+  per-queue flow. Separated runs of the same flow are counted together. Do not merely clamp
+  the old maximum or subtract every commitment from whichever flow was previously largest.
+- Multiple indirect grants may exhaust a queue; mirror the existing total's zero clamp and
+  host empty-queue behavior rather than changing or rejecting those allocations.
+- Both logged metrics now refer to post-allocation queues. For sum/Opera runs only the logged
+  `leftover_max` diagnostic may change; packet results and stopping decisions must remain equal.
+  The existing per-queue meaning of max (not a new network-wide per-flow aggregation) is kept.
+- The report extension is internal to SST events and serialized with integer flow IDs. No
+  persisted trace-schema or workload/configuration changes are required. FIFO reporting adds
+  control-data processing, so full-scale runtime impact is not established by small tests.
+- Old Tier 1 and replay results remain immutable. New max-policy results belong to this
+  implementation version; full max reevaluation and Tier 2 are not authorized by this fix.
+
+## D25 (2026-12-06) — Tier 2 reporting and baseline preparation
+Isabel authorized plotting/diagnostic fixes, preparation of the 24 new cases with existing
+Opera baselines, and quick tests only. Full Tier 2 evaluation still requires a later go-ahead.
+- Plot every configuration present, not only Tier 1. Keep all seven Tier 2/Opera series;
+  reuse the established palette with distinct markers/styles beyond five non-baseline series.
+  Size the figure/legend so labels fit; support plots without Opera and taller all-bulk tables.
+  Mark incomplete cases explicitly so censored completed-flow means are not mistaken for wins.
+- Before SST work directories are removed, retain `raw/racks_<tag>.csv` and
+  `raw/stdout_<tag>.txt`. Add NIC-expiration and re-relay totals to `runs.csv`. This is output
+  retention only; simulation, NIC dispatch, stopping rules, seeds, and limits do not change.
+- `python3 -m rotortools.tier2prep` validates and copies only the four required full-scale,
+  completed Opera baselines into a fresh completion-mode results root. Record original source
+  commit/root, parameter hashes, and raw-file hashes. Never move or rewrite source results.
+- Use one shared nominal matrix helper for preparation and execution. Tier 2 has 28 nominal
+  entries; four Opera entries are already complete in the prepared root, leaving 24 new cases.
+  `--list` remains a nominal listing, not a count after resume filtering.
+- Original Opera runs predate detailed diagnostic retention: missing per-rack counters/stdout
+  remain explicitly unavailable rather than being invented or filled with zeros. Copied hold
+  logs retain their original accounting version; do not apply new-metric checks to legacy logs.
+- The prepared manifest pins the current committed code and records baseline provenance. A
+  parameter-hash match alone does not establish compatibility with arbitrary model changes;
+  these baseline reuses rely on the verified preservation of Opera in D24.
+
+## D26 (2026-12-06) — Publish corrected evaluation summaries and all retained raw outputs
+Isabel authorized preparing the report/CSVs/plots, fast-forwarding the parent 5.7 feature
+branch, and pushing it, explicitly including large raw outputs. No PR or merge into main.
+- Curated tables use nine corrected Tier 1 max cases instead of the superseded originals.
+  Reused references are identified and do not inflate unique-case or simulation counts.
+  Retain unknown legacy counters as missing, and label incomplete-flow statistics censored.
+- Store the complete retained local-runs tree in lossless tar/gzip archives split into
+  ordinary Git files of at most 48 MiB each. No raw files are downsampled or omitted.
+  This follows the user's explicit raw-output publication request in place of the usual
+  repository guideline to omit large raw data. Original local results are not moved or edited.
+- Include per-file, per-part, and whole-archive SHA-256 hashes. A streaming verifier checks
+  every original file. The restore command rejects unsafe paths, links, duplicate members,
+  corrupted parts, and attempts to overwrite different local content; identical files are
+  safe to keep. No Git LFS setup is required to obtain the actual archived bytes.
+- Keep browsable summaries/plots separate from raw historical artifacts. Absolute paths and
+  pinned source commits inside historical manifests are preserved as provenance; archived
+  prepared launch scripts must not be run blindly from a newer checkout.
+- Full simulation execution is complete, but published Clos/expander overlays and partner
+  sign-off remain outstanding. This publication does not mark PLAN 5.7 fully accepted.

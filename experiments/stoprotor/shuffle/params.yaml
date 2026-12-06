@@ -8,7 +8,7 @@ rlb_epsilon_ns: 48800
 seed: 1
 tiers: [1]
 loads:
-  100KB: {stop_ms: 150, tiers: [1, 2]}
+  100KB: {stop_ms: 200, tiers: [1, 2]}
 configs:                        # StopRotor configurations per tier (names: runbook §1; opera runs in every tier)
   tier1: [sum-n1-w1+ha+hb, max-n1-w1+ha+hb, sum-n1+ha+hb, sum-n1-w1]
   tier2: [sum-n1-w0.5+ha+hb, sum-n1-w2+ha+hb, sum-n2-w1+ha+hb, sum-n3-nobump+ha+hb, sum-n1-X15MB+ha+hb, sum-n1]

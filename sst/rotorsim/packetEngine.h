@@ -102,6 +102,9 @@ public:
     // Records every rack-to-rack hop, trims, NACKs, retransmissions, RotorLB requeues, flow
     // completions, and a queue snapshot at every slice start. Never changes the simulation.
     void enableTrace(TraceFn fn) { trace_ = std::move(fn); }
+    // Receiver-side application completion, independent of transport ACK/queue draining.
+    using CompletionFn = std::function<void(uint64_t flow_id)>;
+    void onFlowComplete(CompletionFn fn) { completion_ = std::move(fn); }
     // Once set, low-latency packets are routed from the live map instead of the route files.
     void setLiveRouting(RouteFn route, HeldFn held) { live_route_ = std::move(route); held_ = std::move(held); }
     // StopRotor hold-aware RotorLB (change 1): `stranded(dst_rack)` is true if this rack's circuit to
@@ -193,6 +196,7 @@ private:
     SendUplink   send_;
     Schedule     sched_;
     Now          now_;
+    CompletionFn completion_;
     std::mt19937 rng_;
     std::vector<Port> ports_;
     std::unordered_map<int64_t, Flow> pending_;

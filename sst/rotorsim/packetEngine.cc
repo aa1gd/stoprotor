@@ -437,6 +437,7 @@ PacketEngine::recordFct(int src, int dst, uint64_t bytes, uint64_t start_ps, uns
     std::snprintf(buf, sizeof buf, "FCT %d %d %" PRIu64 " %.9f %.9f hops %u", src, dst, bytes,
         (now_() - start_ps) * 1e-9, start_ps * 1e-9, hops);
     fct_lines_.emplace_back(buf);
+    if ( completion_ ) completion_(flow_id);
 }
 
 // ------------------------------------------------------------------------------- NDP
@@ -716,15 +717,28 @@ PacketEngine::rlbSliceTick()
         for ( const auto& [f, n] : q.per_flow ) m = std::max(m, n);
         return m;
     };
+    auto report_runs = [&rep](int host, int dst, int nonlocal, const RlbQueue& q) {
+        bool first = true;
+        int64_t previous = 0;
+        for ( const Run& r : q.runs ) {
+            if ( !first && previous == r.flow ) rep->rlb_flow_runs.back() += r.count;
+            else rep->rlb_flow_runs.insert(rep->rlb_flow_runs.end(),
+                { host, dst, nonlocal, r.flow, static_cast<int64_t>(r.count) });
+            first = false;
+            previous = r.flow;
+        }
+    };
     for ( int h = 0; h < cfg_.hosts_per_rack; h++ ) {
         std::map<int, std::array<int, 4>> sizes; // dst -> (nonlocal, local, largest nonlocal, largest local)
         for ( auto& [d, q] : rlb_[h].nonlocal ) {
             sizes[d][0] = q.pkts;
             sizes[d][2] = largest(q);
+            report_runs(h, d, 1, q);
         }
         for ( auto& [d, q] : rlb_[h].local ) {
             sizes[d][1] = q.pkts;
             sizes[d][3] = largest(q);
+            report_runs(h, d, 0, q);
         }
         for ( auto& [d, v] : sizes )
             rep->vec.insert(rep->vec.end(), { double(h), double(d), double(v[0]), double(v[1]), double(v[2]), double(v[3]) });

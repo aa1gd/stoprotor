@@ -1,5 +1,6 @@
 // Unit tests for the Opera packet-mode RotorLB master decision logic (sst/rotorsim/rlbMaster).
 #include "rlbMaster.h"
+#include "rlbFlowQueue.h"
 
 #include <cstdio>
 #include <random>
@@ -19,6 +20,55 @@ static std::vector<HostQueues> empty(int H)
 
 int main()
 {
+    {   // Post-commit max must follow FIFO runs, not just be clamped to the remaining sum.
+        FlowQueueSnapshot q;
+        q.append(1, 6);
+        q.append(2, 5);
+        q.append(1, 4); // the same flow can be split by a requeue or relay
+        check(q.size() == 15 && q.largest() == 10, "snapshot aggregates separated runs of one flow");
+        q.consume(6);
+        check(q.size() == 9 && q.largest() == 5, "FIFO commit changes the largest flow (clamp would give 9)");
+        q.consume(2);
+        check(q.size() == 7 && q.largest() == 4, "partial run consumption can change the winning flow");
+        q.consume(7);
+        check(q.size() == 0 && q.largest() == 0, "committing the whole queue leaves no leftover");
+        q.append(INT64_C(9007199254740993), 3); // beyond exact double integer precision
+        q.append(INT64_C(9007199254740992), 2);
+        check(q.largest() == 3, "snapshot distinguishes flow IDs that would alias as doubles");
+        q.consume(3);
+        check(q.size() == 2 && q.largest() == 2, "snapshot keeps 64-bit flow identities distinct");
+    }
+    {   // A commitment to a smaller FIFO head must not be subtracted from the largest flow.
+        FlowQueueSnapshot q;
+        q.append(1, 2);
+        q.append(2, 10);
+        q.consume(2);
+        check(q.size() == 10 && q.largest() == 10, "largest flow unchanged when another flow was committed");
+    }
+    {   // Compare every suffix against a packet-level oracle, including interleaved flows.
+        std::mt19937 rng(31);
+        bool ok = true;
+        for ( int trial = 0; trial < 100; ++trial ) {
+            FlowQueueSnapshot q;
+            std::deque<int64_t> packets;
+            for ( int run = 0; run < 30; ++run ) {
+                const int64_t flow = rng() % 7;
+                const int n = 1 + rng() % 10;
+                q.append(flow, n);
+                for ( int j = 0; j < n; ++j ) packets.push_back(flow);
+            }
+            while ( !packets.empty() ) {
+                const int n = std::min<int>(packets.size(), 1 + rng() % 11);
+                q.consume(n);
+                for ( int j = 0; j < n; ++j ) packets.pop_front();
+                std::map<int64_t, int> counts;
+                int largest = 0;
+                for ( auto f : packets ) largest = std::max(largest, ++counts[f]);
+                ok &= q.size() == static_cast<int>(packets.size()) && q.largest() == largest;
+            }
+        }
+        check(ok, "100 interleaved FIFO cases: exact largest flow after repeated commitments");
+    }
     {   // 2 racks x 2 hosts; host 0 (rack 0) has 30 local packets for host 2 (rack 1)
         RlbMasterCore m(4, 2, 20, 1);
         auto q = empty(4);

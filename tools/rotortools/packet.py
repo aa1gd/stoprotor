@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -33,6 +34,7 @@ class PacketResult:
     hops: pd.DataFrame | None = None
     controller: dict | None = None
     switch_holds: int = 0              # holds applied, summed over the RotorSwitches
+    termination: dict | None = None    # actual end time, input/completed flows, and termination reason
 
 
 # StopRotor options of run_packet(stoprotor=...) -> configs/opera/packet.py flags (D18, D19).
@@ -62,9 +64,13 @@ def run_packet(schedule: Schedule, routes_dir: str | Path | None, flows: pd.Data
                queue_lowlat: float = 12000, queue_high: float = 12000, ndp: bool = True,
                cwnd: int = 20, seed: int = 1, rlb: bool = False, lowlat_cutoff: int = 15_000_000,
                rlb_epsilon_ns: float | None = None, util_period_ns: int = 0, trace: bool = False, threads: int = 1, workdir: str | Path | None = None,
-               timeout_s: float = 1800, stoprotor: dict | None = None) -> PacketResult:
+               timeout_s: float = 1800, stoprotor: dict | None = None,
+               stop_on_completion: bool = False) -> PacketResult:
     """`stoprotor`: StopRotor controller options (keys of STOPROTOR_KEYS), e.g.
-    {"policy": "leftover", "metric": "max", "max_stopped": 2, "log": 1}. Needs rlb=True."""
+    {"policy": "leftover", "metric": "max", "max_stopped": 2, "log": 1}. Needs rlb=True.
+    `stop_on_completion` ends after delivery of every input inter-rack flow (future arrivals
+    included), without waiting for final control packets. `stop` remains the time limit.
+    Default False preserves fixed observation windows and visualizer end snapshots."""
     build_library()
     work = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pkt_"))
     out = work / "out"
@@ -78,7 +84,8 @@ def run_packet(schedule: Schedule, routes_dir: str | Path | None, flows: pd.Data
             f"--hosts-per-rack {hosts_per_rack} --link-rate {link_rate_bps:.0f}b/s --queue-lowlat {queue_lowlat} "
             f"--queue-high {queue_high} --ndp {int(ndp)} --cwnd {cwnd} --seed {seed} --rlb {int(rlb)} --lowlat-cutoff {lowlat_cutoff}"
             + (f" --rlb-epsilon-ns {rlb_epsilon_ns}" if rlb_epsilon_ns is not None else "")
-            + f" --util-period-ns {util_period_ns}" + (" --trace 1" if trace else "") + stoprotor_flags(stoprotor))
+            + f" --util-period-ns {util_period_ns}" + (" --trace 1" if trace else "") + stoprotor_flags(stoprotor)
+            + (" --stop-on-completion" if stop_on_completion else ""))
     env = dict(os.environ, PYTHONPATH=f"{REPO / 'tools'}:{os.environ.get('PYTHONPATH', '')}")
     proc = subprocess.run(["sst", f"--add-lib-path={LIB_DIR}"] + (["-n", str(threads)] if threads > 1 else []) + [str(CONFIG), f"--model-options={opts}"],
                           capture_output=True, text=True, timeout=timeout_s, env=env)
@@ -108,6 +115,29 @@ def run_packet(schedule: Schedule, routes_dir: str | Path | None, flows: pd.Data
     res = PacketResult(fct.sort_values("start_ms").reset_index(drop=True), pd.DataFrame(racks), drops, proc.stdout,
                        util, work)
     read_stoprotor_outputs(res, out)
+    records = re.findall(
+        r"ROTORSIM-END rack (\d+): expected=(\d+) completed=(\d+) end_ps=(\d+) "
+        r"last_completion_ps=(\d+) stop_on_completion=(\d+)", proc.stdout)
+    if len(records) != schedule.n_racks:
+        raise RuntimeError("missing per-rack termination records (rebuild rotorsim)")
+    expected = sum(int(x[1]) for x in records)
+    completed = sum(int(x[2]) for x in records)
+    if completed != len(fct):
+        raise RuntimeError("flow completion count disagrees with FCT output")
+    res.termination = {
+        "reason": "all_flows_completed" if stop_on_completion and completed == expected else "time_limit",
+        "stop_on_completion": stop_on_completion,
+        "end_ms": max(int(x[3]) for x in records) / 1e9,
+        "last_completion_ms": max(int(x[4]) for x in records) / 1e9,
+        "flows_expected": expected, "flows_completed": completed, "flows_unfinished": expected - completed,
+        "time_limit": stop,
+    }
+    if stop_on_completion and res.util is not None:
+        # Byte counters use period-start timestamps. The last period may be partial;
+        # consumers must divide by its actual observed duration, not the configured limit.
+        res.util["duration_ms"] = (res.termination["end_ms"] - res.util.t_ms).clip(
+            lower=0, upper=util_period_ns / 1e6)
+    (out / "termination.json").write_text(json.dumps(res.termination, indent=2) + "\n")
     return res
 
 

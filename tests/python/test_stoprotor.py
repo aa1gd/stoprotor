@@ -115,6 +115,31 @@ def test_held_schedule_mirrors_cpp():
 
 # --------------------------------------------------------------------------- SST
 @needs_sst
+@pytest.mark.parametrize("metric", ["sum", "max"])
+@pytest.mark.parametrize("threads", [1, 2])
+def test_largest_flow_uses_post_commit_queues(net8, metric, threads):
+    """D24: one flow reproduced max > sum when commitments only reduced sum.
+
+    Check the real report/commit path (not just the pure FIFO accounting helper).
+    """
+    lay, _, _ = net8
+    rack = next(r for r, peer in enumerate(lay.per_switch[2][0]) if peer >= 0)
+    peer = lay.per_switch[2][0][rack]
+    flows = pd.DataFrame({"src": [rack * HPR], "dst": [peer * HPR + 1],
+                          "size_bytes": [2_000_000], "start_ns": [10_000], "bulk": [True]})
+    r = run(net8, flows, "20ms", {"policy": "leftover", "metric": metric,
+                                 "preempt": 0, "log": 1}, stop_on_completion=True, threads=threads)
+    assert len(r.fct) == 1
+    assert (r.stops.leftover_max <= r.stops.leftover_sum).all()
+    assert (r.stops.loc[r.stops.leftover_sum == 0, "leftover_max"] == 0).all()
+    # At 0.5 ms, the source reported 1069 packets, then 81 were assigned elsewhere.
+    row = r.stops[(r.stops.t_ps == 500_000_000) & (r.stops.switch == 2)].iloc[0]
+    assert row.leftover_sum == 988 * 1436
+    assert row.leftover_max == row.leftover_sum
+    assert_clean(r)
+
+
+@needs_sst
 def test_nostop_identical_and_live_routing_matches_route_files(net24):
     """5.1: with policy none the controller only logs, and nothing changes; live-map BFS routing
     (forced from t = 0) picks exactly the routes in the route files."""

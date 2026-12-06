@@ -22,7 +22,7 @@
 | 2 | RotorNet interactive step-through visualizer | 11/17 | ☑ |
 | 3 | Opera in SST and replication of the paper's results | 11/22 | ☑ (Figs 10, 11 are optional) |
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
-| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.1, 5.3–5.6 coded and tested at small scale; 5.2's "beats Opera" criterion fails without 5.10's changes; 5.7's run list is set (D21) and waits for Godwin's go-ahead) |
+| 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.7 Tiers 1–3, corrected max reruns, and supplemental cases completed; results and complete raw archive recorded; published electrical-baseline overlays and partner sign-off remain pending) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
@@ -760,6 +760,62 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
   - every Tier 1 run completes, or each failure is explained;
   - the results doc reports every metric;
   - Godwin signs off.
+
+#### Completion-based termination support (Isabel, 2026-12-05; D22)
+- **Status:** implemented and verified on `phase5/5.7-stop-on-completion`; not merged.
+- **Launch preparation (D23):** dataset-informed full-run limits applied; six reference inputs
+  prefetched and verified serially; a fresh results root, manifest and 24 GiB/five-job launch
+  command prepared. Full runs have not started and still await the explicit go-ahead.
+- Optional `--stop-on-completion`: end once every input inter-rack flow has been delivered,
+  while retaining the configured simulation-time limit for incomplete/stalled runs.
+- Record actual end time, termination reason and unfinished-flow count; separate completion
+  outputs and resume records from fixed-duration and quick/full runs. Whole-dwell holds,
+  existing workload limits, and the full-scale run list are unchanged.
+- Acceptance: identical completed-flow FCTs to fixed runs; future arrivals prevent early exit;
+  mixed bulk/low-latency and threaded runs complete; empty inputs exit; incomplete flows hit the
+  time limit; quick runs and the automated suite pass. Evidence: `tests/python/test_completion.py`
+  and the progress log. Full-scale evaluation remains unchecked and awaits its existing go-ahead.
+
+#### Post-commit largest-flow accounting correction (Isabel; D24)
+- Isolated on `phase5/5.7-fix-leftover-accounting`, from completion-support commit `40a6b65`.
+- Preserve post-allocation sum/waiting and all RotorLB allocations. Recompute max from a FIFO
+  flow snapshot after reserving those same commitments, including split/interleaved flow runs.
+- Keep NIC boosting and whole-dwell switching unchanged. Preserve existing results and use
+  separate quick-validation artifacts. No Tier 2/full evaluation, push, PR, or merge in scope.
+- Validation: FIFO accounting unit tests, SST mismatch regression, and comparison with retained
+  pre-fix packet results and hold decisions. Full-scale acceptance remains unchecked.
+
+#### Tier 2 reporting and preparation (Isabel; D25)
+- Plot all selected configurations, including the six Tier 2 rules plus Opera, without
+  palette truncation or failure when Opera is absent. Retain full rack counters and stdout.
+- Prepare a separate results root containing four validated/reused Opera baselines and a
+  manifest of exactly 24 new cases. Preserve baseline source/version and hash provenance.
+- Quick validation is in scope; full Tier 2 runs, push, PR, and merge are not. Simulation,
+  NIC boosting, whole-dwell behavior, and evaluation limits remain unchanged.
+
+#### Full evaluation results and publication (Isabel, 2026-12-06; D26)
+- Supersedes the historical preparation-only status above: 45 original Tier 1 runs,
+  nine corrected max reruns, 24 new Tier 2 cases, six Tier 3 cases, and six supplemental
+  cases are complete. The curated tables retain 81 unique cases and 69 StopRotor/Opera
+  comparisons, using corrected max results rather than the superseded nine originals.
+- Report: [`docs/results/stoprotor.md`](docs/results/stoprotor.md). Summary metrics,
+  per-size/hop/connectivity CSVs, resource/provenance records, and plots are under
+  `results/stoprotor/evaluation-20261206/`.
+- At the user's explicit request, the complete retained `local-runs/` tree, including
+  large raw outputs and original validation evidence, is included in split lossless
+  archives with SHA-256 manifests. Original local results are preserved byte-for-byte.
+- Tier 2 three-held/no-bumping Datamining reaches its 2 s safeguard with fourteen 1 GB
+  flows unfinished. Its reported mean is censored. Every Tier 3/supplemental flow completes;
+  the 30 MB Websearch pair is byte-identical and makes zero holds.
+- Sum-w2 improves over sum-w1 at all six mixed-workload load points, but Opera remains
+  faster on five; Websearch 10% is near parity. Max-w2 improves Websearch 5% averages while
+  shifting the worst-flow delay to another flow. NIC scheduling and whole-dwell behavior
+  remain unchanged. The separately planned outlier tracing replay was not run.
+- Publication validation: 15 archive/reporting tests passed; every archived file is
+  stream-verified against its original hash. This publication performs no new simulations.
+- Consolidation target: fast-forward `phase5/5.7-stop-on-completion` and push that feature
+  branch only, as explicitly authorized. No PR or merge into main. The 5.7 checkbox stays
+  unchecked pending electrical-baseline overlays and Godwin's sign-off.
 
 ### ☐ 5.8 *(Optional)* Visualizer: a stop/resume scenario
 - A small scenario: 8 racks, 4 switches, one elephant flow.

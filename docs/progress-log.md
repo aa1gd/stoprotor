@@ -845,3 +845,195 @@ Format:
   to `main`. README points to it.
 - Evidence: `run_all.py --list` (8 GB cap: 2 jobs, 1 for Websearch); `run_all.py --quick` end to
   end in about 2 minutes (best case: Opera 24.67 ms, policy 4 + changes 22.19 ms, −10%).
+
+## 2026-12-05 — P5.7: opt-in completion-based termination (feature branch, not merged)
+- Author/session: Isabel (Codex). Authorized implementation and unattended quick/automated
+  checks on `phase5/5.7-stop-on-completion`; no full evaluations, push, PR or merge.
+- Done:
+  - Destination racks track every input inter-rack flow ID, including future arrivals. The
+    receiver's existing FCT hook releases each rack's SST primary-component exit blocker
+    after its last delivery. Empty destination racks release during setup. Duplicate
+    notifications cannot decrement the outstanding count twice.
+  - Optional `--stop-on-completion` in the packet config, workload scripts and tier runner;
+    `run_packet(..., stop_on_completion=True)`. Fixed-duration operation remains the default,
+    and configured simulation limits, the wall-clock timeout, and whole-dwell holds are unchanged.
+  - Actual end/last-completion time, reason and unfinished counts in `PacketResult.termination`,
+    `termination.json`, raw sidecars and experiment summaries. Partial utilization bins carry
+    `duration_ms`. Delivery completion does not imply final ACK/control queues are empty.
+  - Separate `completion/` and `completion-quick/` output/resume paths; fixed/local results
+    are not overwritten or reused. The best-case gate rejects incomplete/non-finite results
+    and switch drops/no-route failures rather than comparing censored means.
+  - Runbook, PLAN support note and D22. No simulation model/policy scope changes.
+- Evidence (Windows Docker wrapper, SST 16.0.0, default 8 GB container cap):
+  - `.\scripts\dev.ps1 run python3 -m pytest -q tests/python/test_completion.py`: 8 passed
+    (final run 4.00 s). Covers mixed bulk/NDP with holds, raw completion counts, future arrivals,
+    an active unfinished flow, empty/intra-rack input, one/two-thread completion, metadata,
+    partial utilization bins, resume isolation and rejection of censored best-case results.
+    Completed-flow FCTs equal the standard one-thread fixed-duration reference.
+  - `.\scripts\dev.ps1 test`: `ALL TESTS PASSED`; 183 pytest tests (238.63 s), SST smoke,
+    authors' Opera/Clos/expander tiny-flow checks, RotorNet/Octave reference, C++ unit and SST
+    regression checks, 104 Node tests, and small experiment smoke checks (including a new
+    completion-mode elephant check). Cache-dependent Opera Fig 7/9 experiment smoke runs
+    were skipped by the existing script because `.cache/opera-sim-fig7` was absent.
+  - Isolated results root `/work/.cache/completion-check-TIRf9r`:
+    `python3 experiments/stoprotor/run_all.py --quick --stop-on-completion --jobs 1`.
+    All 30 configurations ran, plus connectivity. Fifteen elephant, five shuffle and five
+    Websearch configs delivered every flow and exited early; five Datamining configs reached
+    60 ms with 108/109 flows complete and correctly reported `time_limit`/one unfinished flow.
+    Best-case check passed: Opera 24.67 ms mean vs policy 4 22.19 ms. Their observed end times
+    were 25.904 and 22.743 ms instead of the 100 ms maximum.
+  - `git diff --check` clean; no tracked result changes. Existing `local-runs/` and `tmp/`
+    were left untouched. No full-scale evaluation was launched.
+- Limits/follow-up:
+  - Full-scale acceptance and partner review remain pending. No workload deadlines were extended.
+  - An exploratory fixed-duration two-thread reference returned no FCTs in this environment;
+    threaded completion is checked against the established one-thread reference instead.
+    Existing full-scale drivers use one SST thread; their separate `--jobs` parallelism is unchanged.
+
+## 2026-12-05 — P5.7: quick Datamining maximum increased to 200 ms
+- Author/session: Isabel (Codex). Requested a 200 ms quick limit and a rerun, leaving full
+  evaluation settings unchanged; no push, PR or merge.
+- Changed only the quick Datamining drain from 0.04 to 0.18 s. The arrival window stays
+  0.02 s, giving a 200 ms maximum. Full-scale loads, arrival/drain windows and configs are unchanged.
+- Evidence:
+  - Separate results root `/work/.cache/datamining-200ms-EVKEm5`:
+    `python3 experiments/stoprotor/datamining/run.py --quick --stop-on-completion --jobs 1`.
+  - All 11 quick configs (tiers 1 and 2) completed all 109 flows, with zero unfinished flows,
+    zero switch drops and zero no-route events. Every run ended with `all_flows_completed`.
+  - Observed simulation end times: 102.81–127.11 ms, below the 200 ms safeguard.
+    Opera ended at 114.21 ms; headline `sum-n1-w1+ha+hb` at 103.35 ms.
+  - The formerly unfinished flow is 100 MB, starting at 16.594 ms; its ideal serialization-only
+    lower-bound finish is 96.594 ms. The former 60 ms maximum could not accommodate it.
+  - Earlier local results remain intact. No full evaluations were launched. Parameter diff
+    confirms the full-scale settings are untouched; `git diff --check` passes.
+
+## 2026-12-05 — P5.7: full-run preparation and local source snapshot (no launch)
+- Author/session: Isabel (Codex). Explicitly requested the recommended full-run limits,
+  six serially prefetched inputs, a fresh results directory, a 24 GiB/five-job launch
+  command, and a local commit. Full runs, pushes, PRs and merges are not authorized here.
+- Done (D23):
+  - Datamining totals 2/2/3 s; Websearch 1.2/1.2/1.4 s; shuffle 200 ms; dense Tier 3 elephants
+    1.2 s. Tier 1 elephants remain 600 ms, quick Datamining 200 ms. Arrival windows, seeds,
+    classification and whole-dwell behavior are unchanged. The 30 MB Websearch controls
+    inherit the common 5% load's 1.2 s cap, with no new per-config timing mechanism.
+  - One serial `operasim.published(*paths)` call prefetched the three Datamining and three
+    Websearch flow files. Verified every file against its Git blob in reference commit
+    `c09861386c21b5f53cfa80e5dacbbe02483d4918`; recorded SHA-256 hashes too. Selected flow
+    counts are 4112/3854/4200 (Datamining), 4353/21270/43199 (Websearch).
+  - Created a fresh root `/work/local-runs/stoprotor-evaluation-20261205-v1`, with input and
+    parameter hashes in `manifest.json`, a no-simulation `run-list.txt`, and a PowerShell
+    command in `LAUNCH.md`. The command passes the results variable INTO the container,
+    selects Tier 1 only, five jobs and completion termination, and retains the elephant gate.
+    It is prepared text, not executed. The source commit is recorded in the local manifest
+    after the commit; existing local results/cache artifacts are preserved.
+- Validation:
+  - Exact proposed launch invocation with `--list` added: 24 GiB cap, 8 VM CPUs, five jobs
+    per workload; 45 runs listed (10 elephant, 5 shuffle, 15 Datamining, 15 Websearch).
+    No SST setup/simulation is performed by this listing path.
+  - Focused completion regression tests: 8 passed in 4.22 s. The previous automated suite
+    and bounded desktop benchmark evidence remain above; no C++/Python model changes were
+    introduced during launch preparation. `git diff --check` passes.
+- Pending: explicit full-run go-ahead. Nothing pushed, no PR opened, nothing merged.
+
+## 2026-12-06 — P5.7: correct post-commit max accounting, preserve sum (D24)
+- Author/session: Isabel (Codex). Authorized a separate accounting-fix branch and quick tests;
+  NIC boosting, existing results, and whole-dwell behavior remain unchanged. No Tier 2,
+  full reevaluations, push, PR, or merge.
+- Branch: `phase5/5.7-fix-leftover-accounting`, from `40a6b65`.
+- Done:
+  - Carry coalesced FIFO flow runs in the internal RLB report, retaining integer flow IDs.
+    Mirror assigned prefixes at the master and recompute the exact largest per-queue flow
+    remaining after commitments, alongside the existing post-allocation sum/waiting.
+  - Handle interleaved runs, partial consumption, empty queues, and the allocator's existing
+    zero clamp when indirect grants exhaust a queue. Allocations and NIC dispatch are not changed.
+  - Correct the logged max in sum/Opera runs without changing their stopping decisions.
+- Evidence (Windows Docker wrapper; new artifacts only):
+  - `tests/rotorsim/run.sh`: all C++ unit and SST scenario checks passed. Final accounting
+    unit binary also passed after adding the 64-bit identity check, including 100 randomized
+    FIFO suffix cases checked against a packet-level oracle.
+  - `python3 -m pytest -q --tb=short tests/python`: **187 passed**, 273.20 s. The SST mismatch
+    regression covers both metrics with one/two threads. At 0.5 ms both metrics now correctly
+    report 988 packets, rather than max retaining the pre-commit 1,069-packet report.
+  - Nine isolated diagnostic replays passed; all flows completed and no max > sum remains.
+    In all seven non-max cases, FCT/rack CSVs and packet traces match the pre-fix files byte
+    for byte; controller/decision fields match except the corrected max diagnostic column.
+  - `run_all.py --tier 1 --quick --stop-on-completion --jobs 1`: all 30 cases completed every
+    flow; the elephant comparison gate and quick connectivity analysis passed.
+  - All 24 quick sum/Opera FCT files match their retained pre-fix counterparts byte for byte;
+    all common summary fields except wall time/process memory match. Across all 30 quick
+    decision logs, **10,657 rows, zero max > sum violations**.
+  - Tier 1 and prior diagnostic result hashes were verified unchanged. Separate artifacts:
+    `local-runs/accounting-fix-validation-20261205-v1/` (logs, comparisons, raw replays, quick
+    outputs, and report). Existing `.cache`/`local-runs` evaluation outputs were not reused
+    as writable destinations. `git diff --check` passes.
+- Limits: full max-policy results still describe the old implementation; their reevaluation
+  is not in this authorization. Full-scale FIFO-report processing cost is not benchmarked.
+  Tier 2 remains unstarted; full-scale acceptance and partner sign-off remain pending.
+
+## 2026-12-06 — P5.7: Tier 2 reporting and preparation (D25)
+- Author/session: Isabel (Codex). Authorized plotting fixes, retained diagnostics, preparation
+  using existing Opera baselines, and quick tests. No full Tier 2, push, PR, or merge.
+- Branch: `phase5/5.7-tier2-preparation`, based on accounting fix `59e312a`.
+- Done:
+  - Select every configuration present in plots, including all seven Tier 2/Opera series;
+    distinguish repeated palette colors with markers/styles, fit legends/labels, and mark
+    unfinished cases so completed-flow statistics are visibly censored.
+  - Retain `raw/racks_<tag>.csv` and `raw/stdout_<tag>.txt` before workdir cleanup. Add exact
+    nullable-integer NIC-expiration/re-relay totals; missing legacy baseline diagnostics stay
+    unknown rather than being zero-filled or causing new large counters to be rounded.
+  - Share the nominal matrix builder with `python3 -m rotortools.tier2prep`. The preparation
+    tool requires a fresh destination and committed source, validates/copies four completed
+    Opera baselines with parameter/file hashes and provenance, and plans 24 new cases.
+    The normal full-mode resume filter skips those baseline rows; nominal `--list` shows 28.
+  - Simulation sources, NIC boosting, rules, seeds, and full/quick parameter YAMLs are unchanged.
+- Evidence:
+  - Python suite: **193 passed**, 253.67 s. Final reporting/preparation regressions separately:
+    **8 passed**, 2.80 s (includes two later checks for exact counters with reused baselines
+    and visible incomplete-case labeling). Test fixtures verify preparation without SST,
+    refusal of overwrite/incomplete/mismatched baselines, and baseline skipping on resume.
+  - Actual Tier 2 **quick** smoke: 28 cases (Opera + six new rules at one small load per
+    workload). All retain diagnostic files; summary expiration/re-relay totals equal the
+    saved per-rack totals. All four quick Opera FCT files match the prior files byte-for-byte.
+  - Twenty-seven cases complete at default quick caps. `sum-n3-nobump+ha+hb` Shuffle reaches
+    its 30 ms quick cap at 18,719/19,872 flows. Preserve that result; a separate 24-rack test
+    with a 100 ms cap completes all flows at **35.246502 ms**. Full Shuffle stays at 200 ms;
+    no parameter file is extended, and censored means are not treated as complete results.
+  - Seven-series Datamining and all-bulk plots visually inspected. Final quick plots are
+    regenerated with `--replot` only, with unchanged FCT hashes and no SST rerun.
+  - Existing local result trees are hash-verified unchanged. Validation artifacts:
+    `local-runs/tier2-preparation-checks-20261206-v1/`. Full prepared destination:
+    `local-runs/stoprotor-tier2-20261206-v1/`, created from the recorded local commit with
+    only copied Opera baseline results, pending-case manifest, and launch instructions.
+- Full Tier 2 remains unstarted. Original Opera per-rack diagnostics were not retained and
+  cannot be reconstructed by copying; their provenance/absence is recorded explicitly.
+
+## 2026-12-06 — P5.7: Full evaluations, supplemental comparisons, and complete results publication
+- Author/session: Isabel (Codex). Full evaluations and supplemental cases were explicitly
+  authorized in separate stages. The latest authorization includes report/CSV/plot
+  preparation, all retained raw outputs, and consolidation/push of the parent feature
+  branch. No PR or merge into main; original local results remain preserved.
+- Full executions: 45 original Tier 1, nine corrected max reruns, 24 new Tier 2, six Tier 3,
+  and six supplemental cases. Curated data has 81 unique cases (69 StopRotor comparisons);
+  copied baseline rows are not additional simulations. Corrected max replaces old max in
+  curated summaries while both versions remain available in the raw archive.
+- Main findings: sum-w2 improves over sum-w1 at all six mixed-workload loads; Opera remains
+  faster on five and Websearch 10% is near parity. Aligned elephants improve by 10.9% with
+  one flow/rack and 3.2% with six. Random-rack sum-w1 equals Opera with zero holds. The
+  Websearch 30 MB pair is byte-identical with zero holds. Max-w2 Websearch 5% improves mean
+  and p99 but shifts a severe individual-flow delay, preserving the mean/tail tradeoff.
+- Tier 2 three-held/no-bumping Datamining stops at 2 s with 14 unfinished 1 GB flows; its
+  mean is censored. All twelve Tier 3/supplemental cases complete all 122,914 flow instances.
+  Their batch takes 124.1 min, peaks at 8.461 GiB, and has no swap/OOM, switch drops,
+  no-route events, or RTOs. NIC boosting and whole-dwell behavior were not changed.
+- Added `docs/results/stoprotor.md` and `results/stoprotor/evaluation-20261206/`: all run
+  metrics, matched comparisons, per-size/hop/connectivity statistics, resource/provenance
+  records, and regenerated plots using corrected data. Existing local result bytes are
+  archived losslessly with per-file/part/archive checksums, including all retained raw
+  outputs, quick checks, and earlier diagnostic evidence.
+- Added safe streaming archive verification/restoration and a saved-data publication
+  builder. Archive/reporting tests: 15 passed. Verification reads every archived file and
+  confirms the original local files remain identical. No new simulations were launched
+  for publication; the separately proposed outlier packet replay remains unrun.
+- Parent integration target: `phase5/5.7-stop-on-completion`, retaining completion support,
+  the accounting correction, and Tier 2 reporting commits by fast-forward. Main is untouched.
+  Partner sign-off and published electrical-baseline overlays remain pending for 5.7.

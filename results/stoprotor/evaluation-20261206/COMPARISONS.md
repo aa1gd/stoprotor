@@ -1,0 +1,75 @@
+# All StopRotor versus Opera comparisons
+
+Mean bulk FCT in ms; the 30 MB Websearch control uses all-flow mean. Negative percentages mean faster. Corrected max results replace the original nine max runs. A censored mean excludes unfinished flows.
+
+| Tier | Workload | Load | Rule | Opera ms | StopRotor ms | Change | Unfinished |
+|---|---|---|---|---:|---:|---:|---:|
+| 1 | elephant | matching-1perrack-100MB | sum-n1-w1+ha+hb | 112.090 | 99.898 | -10.88% | 0 |
+| 1 | elephant | matching-1perrack-100MB | max-n1-w1+ha+hb | 112.090 | 99.898 | -10.88% | 0 |
+| 1 | elephant | matching-1perrack-100MB | sum-n1+ha+hb | 112.090 | 142.720 | +27.33% | 0 |
+| 1 | elephant | matching-1perrack-100MB | sum-n1-w1 | 112.090 | 122.620 | +9.39% | 0 |
+| 1 | elephant | host-f75-100MB | sum-n1-w1+ha+hb | 181.210 | 181.210 | +0.00% | 0 |
+| 1 | elephant | host-f75-100MB | max-n1-w1+ha+hb | 181.210 | 181.210 | +0.00% | 0 |
+| 1 | elephant | host-f75-100MB | sum-n1-w1 | 181.210 | 181.210 | +0.00% | 0 |
+| 1 | elephant | host-f75-100MB | sum-n1+ha+hb | 181.210 | 300.600 | +65.88% | 0 |
+| 1 | shuffle | 100KB | max-n1-w1+ha+hb | 58.157 | 58.157 | +0.00% | 0 |
+| 1 | shuffle | 100KB | sum-n1-w1 | 58.157 | 58.157 | +0.00% | 0 |
+| 1 | shuffle | 100KB | sum-n1-w1+ha+hb | 58.157 | 58.157 | +0.00% | 0 |
+| 1 | shuffle | 100KB | sum-n1+ha+hb | 58.157 | 93.066 | +60.03% | 0 |
+| 1 | datamining | 25 | sum-n1-w1+ha+hb | 289.450 | 377.160 | +30.30% | 0 |
+| 1 | datamining | 10 | sum-n1-w1+ha+hb | 300.090 | 377.940 | +25.94% | 0 |
+| 1 | datamining | 10 | max-n1-w1+ha+hb | 300.090 | 377.400 | +25.76% | 0 |
+| 1 | datamining | 25 | max-n1-w1+ha+hb | 289.450 | 377.160 | +30.30% | 0 |
+| 1 | datamining | 40 | sum-n1-w1+ha+hb | 346.940 | 417.740 | +20.41% | 0 |
+| 1 | datamining | 40 | max-n1-w1+ha+hb | 346.940 | 410.410 | +18.29% | 0 |
+| 1 | datamining | 10 | sum-n1+ha+hb | 300.090 | 409.330 | +36.40% | 0 |
+| 1 | datamining | 10 | sum-n1-w1 | 300.090 | 610.700 | +103.51% | 0 |
+| 1 | datamining | 25 | sum-n1-w1 | 289.450 | 941.050 | +225.12% | 0 |
+| 1 | datamining | 40 | sum-n1+ha+hb | 346.940 | 443.780 | +27.91% | 0 |
+| 1 | datamining | 25 | sum-n1+ha+hb | 289.450 | 416.690 | +43.96% | 0 |
+| 1 | datamining | 40 | sum-n1-w1 | 346.940 | 1054.700 | +204.00% | 0 |
+| 1 | websearch | 1 | sum-n1-w1+ha+hb | 37.523 | 43.454 | +15.81% | 0 |
+| 1 | websearch | 1 | max-n1-w1+ha+hb | 37.523 | 43.454 | +15.81% | 0 |
+| 1 | websearch | 5 | sum-n1-w1+ha+hb | 47.890 | 54.848 | +14.53% | 0 |
+| 1 | websearch | 1 | sum-n1+ha+hb | 37.523 | 47.927 | +27.73% | 0 |
+| 1 | websearch | 5 | max-n1-w1+ha+hb | 47.890 | 54.182 | +13.14% | 0 |
+| 1 | websearch | 1 | sum-n1-w1 | 37.523 | 50.485 | +34.54% | 0 |
+| 1 | websearch | 5 | sum-n1+ha+hb | 47.890 | 60.377 | +26.07% | 0 |
+| 1 | websearch | 10 | sum-n1-w1+ha+hb | 62.648 | 64.181 | +2.45% | 0 |
+| 1 | websearch | 10 | max-n1-w1+ha+hb | 62.648 | 63.431 | +1.25% | 0 |
+| 1 | websearch | 5 | sum-n1-w1 | 47.890 | 53.270 | +11.23% | 0 |
+| 1 | websearch | 10 | sum-n1+ha+hb | 62.648 | 73.976 | +18.08% | 0 |
+| 1 | websearch | 10 | sum-n1-w1 | 62.648 | 62.623 | -0.04% | 0 |
+| 2 | datamining | 25 | sum-n1-w2+ha+hb | 289.450 | 347.310 | +19.99% | 0 |
+| 2 | datamining | 25 | sum-n2-w1+ha+hb | 289.450 | 383.610 | +32.53% | 0 |
+| 2 | datamining | 25 | sum-n1-w0.5+ha+hb | 289.450 | 392.840 | +35.72% | 0 |
+| 2 | datamining | 25 | sum-n3-nobump+ha+hb | 289.450 | 454.330 | censored | 14 |
+| 2 | datamining | 25 | sum-n1-X15MB+ha+hb | 289.450 | 414.360 | +43.15% | 0 |
+| 2 | datamining | 25 | sum-n1 | 289.450 | 436.690 | +50.87% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n1-X15MB+ha+hb | 112.090 | 99.850 | -10.92% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n1-w0.5+ha+hb | 112.090 | 99.898 | -10.88% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n2-w1+ha+hb | 112.090 | 99.898 | -10.88% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n1-w2+ha+hb | 112.090 | 99.898 | -10.88% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n3-nobump+ha+hb | 112.090 | 341.630 | +204.78% | 0 |
+| 2 | elephant | matching-1perrack-100MB | sum-n1 | 112.090 | 127.990 | +14.19% | 0 |
+| 2 | shuffle | 100KB | sum-n1-w0.5+ha+hb | 58.157 | 58.157 | +0.00% | 0 |
+| 2 | shuffle | 100KB | sum-n2-w1+ha+hb | 58.157 | 58.157 | +0.00% | 0 |
+| 2 | shuffle | 100KB | sum-n1-w2+ha+hb | 58.157 | 58.157 | +0.00% | 0 |
+| 2 | shuffle | 100KB | sum-n1-X15MB+ha+hb | 58.157 | 60.379 | +3.82% | 0 |
+| 2 | shuffle | 100KB | sum-n1 | 58.157 | 60.629 | +4.25% | 0 |
+| 2 | shuffle | 100KB | sum-n3-nobump+ha+hb | 58.157 | 95.545 | +64.29% | 0 |
+| 2 | websearch | 5 | sum-n1-w2+ha+hb | 47.890 | 51.561 | +7.67% | 0 |
+| 2 | websearch | 5 | sum-n2-w1+ha+hb | 47.890 | 59.224 | +23.67% | 0 |
+| 2 | websearch | 5 | sum-n1-w0.5+ha+hb | 47.890 | 57.084 | +19.20% | 0 |
+| 2 | websearch | 5 | sum-n1-X15MB+ha+hb | 47.890 | 59.101 | +23.41% | 0 |
+| 2 | websearch | 5 | sum-n3-nobump+ha+hb | 47.890 | 100.120 | +109.06% | 0 |
+| 2 | websearch | 5 | sum-n1 | 47.890 | 68.798 | +43.66% | 0 |
+| 3 | elephant | matching-f100-100MB | sum-n1-w1+ha+hb | 182.170 | 176.290 | -3.23% | 0 |
+| 3 | elephant | rack-f100-100MB | sum-n1-w1+ha+hb | 185.380 | 185.380 | +0.00% | 0 |
+| 3 | websearch | 5 | sum-n1-30MB | 2.406 | 2.406 | +0.00% | 0 |
+| supplemental | datamining | 10 | sum-n1-w2+ha+hb | 300.090 | 343.660 | +14.52% | 0 |
+| supplemental | datamining | 40 | sum-n1-w2+ha+hb | 346.940 | 394.740 | +13.78% | 0 |
+| supplemental | elephant | matching-f100-100MB | max-n1-w1+ha+hb | 182.170 | 176.290 | -3.23% | 0 |
+| supplemental | websearch | 1 | sum-n1-w2+ha+hb | 37.523 | 42.952 | +14.47% | 0 |
+| supplemental | websearch | 5 | max-n1-w2+ha+hb | 47.890 | 50.812 | +6.10% | 0 |
+| supplemental | websearch | 10 | sum-n1-w2+ha+hb | 62.648 | 62.495 | -0.24% | 0 |

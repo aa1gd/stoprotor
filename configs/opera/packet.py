@@ -20,6 +20,7 @@ p.add_argument("--flows", required=True)
 p.add_argument("--slice-ns", type=int, required=True)
 p.add_argument("--n-slices", type=int, required=True)
 p.add_argument("--stop", required=True)
+p.add_argument("--stop-on-completion", action="store_true", help="end after all inter-rack flows are delivered; --stop is still the maximum")
 p.add_argument("--outdir", required=True)
 p.add_argument("--hosts-per-rack", type=int, default=6)
 p.add_argument("--link-rate", default="10Gb/s")
@@ -98,6 +99,7 @@ for r in range(sched.n_racks):
         "link_rate": a.link_rate, "host_rate": a.link_rate, "hosts_per_rack": a.hosts_per_rack,
         "queue_bytes_lowlat": a.queue_lowlat, "slice": f"{a.slice_ns}ns", "n_slices": a.n_slices,
         "routes_file": f"{a.routes_dir}/rack{r}.routes" if a.routes_dir else "", "flow_file": a.flows,
+        "stop_on_completion": int(a.stop_on_completion),
         "lowlat_cutoff": a.lowlat_cutoff, "queue_bytes_ctrl": a.queue_high, "ndp": a.ndp,
         "ndp_cwnd": a.cwnd, "seed": a.seed, "rlb_slot": f"{rlb_slot_ns}ns", "uplink_latency": LINK_LATENCY,
         "rlb_max_pkts": max_pkts, "util_period": f"{a.util_period_ns}ns", "trace": a.trace,
