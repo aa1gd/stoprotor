@@ -883,8 +883,10 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
     - each menu exposes its Opera combination.
   - `build(menu, settings)`, which turns one setting per unit into an `OperaLayout`.
   - **`select(menu, D, c_min, λ, placement, h)`** (design note §3.2):
-    - exhaustive search over setting multisets where it fits, otherwise greedy plus local
-      search;
+    - score = Σ min(D_ij, r_ij · c) − λ · coverage loss. The demand cap makes the search stack
+      units on very hot pairs, up to u copies (design note §3.2);
+    - start from the Opera combination; exhaustive over setting multisets where it fits,
+      otherwise greedy plus local search;
     - constraints: per-slice connectivity, union diameter ≤ 2, not all units the same;
     - fallback to the Opera combination.
   - **Baselines:** `opera`, the static switch + (u − 1) rotors, and the hot-only reference
@@ -903,6 +905,8 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   - the Opera combination has coverage 1.0 and multiplicity Gini 0;
   - `select` returns the Opera combination when D is uniform;
   - `select` respects c_min and never sets all units the same;
+  - **stacking:** for one very hot pair (D_ij ≥ u·c) with c_min = 0, `select` puts that pair in
+    all u units; with D_ij = 2c it puts it in exactly 2;
   - M1 reproduces the gains of design note §2.2(a) at 24/6;
   - the per-slice hop counts of M1's Opera combination are reported against Opera's (§2.2(d));
   - the 108-rack analysis runs in under 5 minutes.
@@ -921,12 +925,15 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
     misprediction tests, and calls `select`; the settings are frozen and logged in `runs.csv`;
   - new elephant pairings: `hotmatch` (a random hot matching with its own seed), `hotracks` (a
     few hot rack pairs, all hosts) and `hotderange` (the `rack` pairing with its seed decoupled
-    from the layout);
+    from the layout); each can take a background load (Datamining or shuffle);
+  - StopRotor's hold policies run on a SeriesRotor layout (`series` + `stop` config), for
+    stack-then-hold (design note §3.5);
   - `opera_layout` generalized to unequal matching counts per switch, by padding (for the
     static-switch baseline).
 - **Accept when:**
   - a 24-rack run with one pair connected by several units in the same slice completes, with
     byte conservation, 0 drops and 0 packets on a reconfiguring switch;
+  - a stack-then-hold smoke run holds the stacked units, and only them;
   - the Opera combination of M2 gives FCTs bit-identical to `stopexp`'s Opera run;
   - every config × workload smoke run takes about a minute or less.
 
@@ -935,11 +942,16 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   - `opera` (3 layout seeds);
   - the best menu and K from 7.1 × c_min ∈ {1.0, 0.9, 0.75} × {`spread`, `aligned`};
   - the same with h = 2;
+  - stacking: c_min ∈ {0.9, 0.75, 0.5}, so the search may stack 2 to u copies on very hot pairs,
+    `aligned` and `spread`;
+  - **stack-then-hold:** the stacked layout with StopRotor `sum-n2-w2+ha+hb` and
+    `sum-n3-nobump+ha+hb`;
   - the static-switch baseline;
-  - StopRotor `sum-n1-w2+ha+hb` on the same workloads.
+  - StopRotor `sum-n1-w2+ha+hb` on Opera, on the same workloads.
 - **Workloads** (design note §6):
   - hot matching: 1 per rack and all hosts per rack, at 5 MB and 20 MB;
   - a few hot racks;
+  - very hot pairs (2 to 4 rack pairs, all hosts) + Datamining 25% or shuffle background;
   - hot derangement;
   - mispredicted;
   - shuffle;
@@ -956,7 +968,9 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   - the results table and a Pareto plot are produced: hot-workload gain against uniform-workload
     loss, with hardware cost marked;
   - each result is classified against Opera's seed band (better, within the band, worse);
-  - the fallback keeps every non-hot workload within the band.
+  - the fallback keeps every non-hot workload within the band;
+  - the gain on very hot pairs is plotted against the copies r, for stacking alone and for
+    stack-then-hold, next to the bound r/N_m.
   - **If no config beats Opera on any hot workload at 24/6, stop and report before 7.4.**
 
 ### ☐ 7.4 The cycle-length knob ("small N and more switches")

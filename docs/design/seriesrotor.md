@@ -171,18 +171,27 @@ pattern. It is the upper bound that shows how much the menu restriction costs.
 - **Input:** the predicted demand D (the run's own flows, or a different-seed "history" for the
   misprediction tests).
 - **Output:** one setting per unit, frozen for the run.
-- **Score:** direct-serviceable hot bytes. Each hot pair's direct capacity is r_ij·(dwell
-  capacity), capped at its demand, so extra copies have diminishing returns. The score is
-  summed over pairs, minus λ × the predicted loss from coverage (the LP throughput drop for
-  uniform traffic, section 4).
+- **Score:** direct-served demand, Σ over pairs of min(D_ij, r_ij · c), where r_ij is the
+  number of direct circuits per cycle on pair (i, j) and c is one circuit-dwell's capacity.
+  From it, subtract λ × the predicted loss from coverage (the LP throughput drop for uniform
+  traffic, section 4).
+- **Stacking follows from the score** (Godwin, 2026-12-06: "use some rotor-pairs that contain
+  the same hot-pair-like combination to double, triple, up to Nx parallel direct capacity").
+  - A very hot pair, with D_ij much larger than c, keeps earning from every extra copy, so the
+    search stacks units on its setting: 2×, 3×, up to u×. u is the number of units, which is
+    the ceiling.
+  - A mildly hot pair stops attracting copies once its demand is covered.
+  - λ and c_min set how much direct coverage of other pairs the stacking may take.
 - **Constraints:**
   - direct coverage ≥ c_min;
   - every slice's low-latency graph connected;
   - union graph of diameter ≤ 2, so RotorLB always has a two-hop path;
   - not all units on the same setting (Godwin).
 - **Search:**
+  - start from the Opera combination;
   - exhaustive over setting multisets where it fits (M1 at 24 racks: 12,376 multisets);
-  - otherwise greedy, then local search (change one unit's setting at a time);
+  - otherwise greedy (apply the best single-unit setting change, repeat until no gain), then
+    local search;
   - then order the chosen settings over units for `spread` or `aligned` timing of the hot
     circuits.
 - **Fallback:** the Opera combination, if no combination beats it by a margin on the predicted
@@ -199,14 +208,43 @@ RotorLB gives a host only 1/u of its NIC per circuit (memo, point 2):
 
 Both are tested.
 
-### 3.4 Simulator changes
+**What stacking buys, and its limit.** A unit's pairings never repeat, so a unit offers a hot
+pair at most one dwell per cycle. Stacking r units gives either:
+- r parallel circuits for 1/N_m of the time (`aligned`), or
+- one circuit for r/N_m of the time (`spread`).
+
+The average direct capacity is r/N_m links either way: 1.5 links (15 Gb/s) at 24 racks with r =
+6, but only 0.33 links at 108 racks. Parallel capacity that lasts needs the stacked units to
+stop rotating (3.5).
+
+**When stacking pays.** One very hot pair in an otherwise idle network already gets near full
+rate from Opera's two-hop routing, because RotorLB spreads it over every intermediate rack.
+Stacking pays when the two-hop tax costs capacity: many hot pairs at once, or background load.
+The tests are built that way (section 6).
+
+### 3.5 SeriesRotor + StopRotor: stack, then hold
+
+SeriesRotor puts the hot pairing into r units. StopRotor (Phase 5) then holds those units on it
+while the hot traffic lasts, which gives the hot pairs **r parallel direct circuits
+continuously**, not for 1/N_m of the time.
+- StopRotor's only full-scale win (−11%, `matching-1perrack-100MB`) came when the elephants
+  happened to line up on one switch's matching. SeriesRotor creates that alignment for any
+  traffic, in several units at once.
+- What runs: the existing hold policies (`sum-n?-w2+ha+hb`, with n up to u − 3 by default)
+  on a SeriesRotor layout. Nothing in the controller assumes Opera's matchings, to be checked
+  in 7.2.
+- Cost: holds of n units leave u − n rotating. That is the connectivity trade-off measured in
+  Phase 5 (mean hops stay about 2.0 with held circuits shared).
+
+### 3.6 Simulator changes
 
 None in SST. `opera.to_schedule` and `opera.routes_bfs` take any `OperaLayout`, so a chosen
-configuration is a schedule file plus BFS routes. Two things to verify (7.2):
+configuration is a schedule file plus BFS routes. Three things to verify (7.2):
 - RotorLB and routing must accept a rack pair connected by more than one unit, in the same
   slice or in different ones. Only symmetry is checked today, and no test covers this.
 - The static-switch baseline needs unequal matching counts per switch. `opera_layout` needs a
   padded generalization.
+- StopRotor's controller and hold policies must run on a SeriesRotor layout (3.5).
 
 ---
 
@@ -263,7 +301,8 @@ to an Opera matching on purpose, to give StopRotor its best case.
 | Workload | Tests | Expected |
 |---|---|---|
 | Hot random matching (1 elephant per rack, and all hosts per rack), 5 and 20 MB | the main case | small gain with M1 (2.2a), more with a large M2 |
-| A few hot racks (each sends all its hosts to one partner) | structured hot set | the best case: several units cover the same pair |
+| A few hot racks (each sends all its hosts to one partner) | structured hot set | several units stacked on the same pairs |
+| Very hot pairs + background: 2 to 4 rack pairs with all hosts sending, plus Datamining 25% or shuffle | stacking where the two-hop tax costs capacity | stacking (and stack + hold, 3.5) beats Opera; background unharmed |
 | Hot rack derangement | hot traffic that isn't a matching | between the two above |
 | Mispredicted (settings chosen from a different seed) | wrong prediction | close to Opera; any loss comes from coverage |
 | Shuffle 100 KB all-to-all | uniform | equal to Opera through the fallback; the cost of the other combinations is measured |
