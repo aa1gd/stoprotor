@@ -56,6 +56,11 @@ p.add_argument("--script-from-ns", type=int, default=0)
 p.add_argument("--script-until-ns", type=int, default=0)
 p.add_argument("--stop-log", type=int, default=0, help="1 = controller writes stops.csv and slices.csv")
 p.add_argument("--live-routing", type=int, default=0, help="test: route from the live map from t = 0")
+# SeriesRotor (PLAN Phase 7; docs/design/seriesrotor.md). Needs --rlb 1.
+p.add_argument("--relay-needs-direct", type=int, default=0,
+               help="1 = RotorLB never relays towards a rack with no direct circuit in the schedule")
+p.add_argument("--direct-wait", type=int, default=0,
+               help="> 0: look-ahead in slices; hosts keep for their upcoming direct circuits what those can carry")
 a = p.parse_args(sys.argv[1:])
 if a.stop_policy != "none" and not a.rlb:
     sys.exit("--stop-policy needs --rlb 1 (the controller lives in the RotorLB master)")
@@ -89,6 +94,10 @@ if a.rlb:
                       "script_from": f"{a.script_from_ns}ns", "script_until": f"{a.script_until_ns}ns",
                       "outdir": a.outdir if (a.stop_log or a.stop_policy != "none") else "",
                       "hold_aware": a.hold_aware, "held_boost": a.held_boost})
+    if a.relay_needs_direct:
+        master.addParams({"relay_needs_direct": 1})
+    if a.direct_wait:
+        master.addParams({"direct_wait": a.direct_wait})
     if a.stop_policy != "none":
         for s, sw in enumerate(switches):
             sst.Link(f"ctl_s{s}").connect((master, f"switch{s}", "1ns"), (sw, "ctrl", "1ns"))

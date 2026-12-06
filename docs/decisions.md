@@ -325,3 +325,76 @@ branch, and pushing it, explicitly including large raw outputs. No PR or merge i
   prepared launch scripts must not be run blindly from a newer checkout.
 - Full simulation execution is complete, but published Clos/expander overlays and partner
   sign-off remain outstanding. This publication does not mark PLAN 5.7 fully accepted.
+
+## D27 (2026-12-06) — SeriesRotor: model, menus and t = 0 selection (PLAN 7.1; Godwin's NEWPLAN.md)
+Godwin's idea, as he corrected it on 2026-12-06: each unit is a fast rotor A behind a selector
+rotor B. B has a fixed menu of settings that together let the unit cover every rack pair. B is
+set once when the run starts, from the traffic, and is frozen while traffic flows.
+- **What a setting is.** On duplex fiber, a setting is a relabeling P of A's ports: unit s
+  shows P⁻¹ A_k P (`seriesrotor.relabel`). A whole configuration is just a different Opera
+  schedule, so the SST code stays the same apart from D28.
+- **Menus.**
+  - **M1, identical units (`shift_menu`).** A is a block of a random factorization that is
+    symmetric under the rack shift x → x + N_m/2 (`symmetric_factorization`). Settings are rack
+    shifts. The u shifts by multiples of N_m/2 tile the factorization: that is the Opera
+    combination.
+    - The plain cyclic factorization has this symmetry but makes poor expanders. Mean hops per
+      slice at 108 racks: 5.9 to 6.1, against Opera's 3.1. With 'same' order, some slices are
+      disconnected.
+    - Equivariant Kempe swaps fix this (3.118 against 3.117) and keep the symmetry. N_m must
+      be even, which holds at 8/4, 24/6 and 108/6.
+  - **M2, random menu (`random_menu`).** Unit s's A is Opera switch s. The settings are the
+    identity (the Opera combination is exactly `opera_layout(n, u, 2)`) plus K − 1 random
+    relabelings.
+- **Selection score:** Σ min(D_ij, r_ij · cap). No λ term: a pair that loses its only circuit
+  loses its direct bytes, so the cost of lost coverage is already in the score whenever D
+  contains that traffic.
+  - `cap` is one circuit-dwell per cycle over the expected run time. That time is the longest
+    of: the busiest host's NIC time, the busiest rack's two-hop time, and the last arrival.
+  - Copies of a pair therefore stop earning once its demand is met (stacking up to u copies,
+    design note §3.2).
+- **Constraints:** coverage ≥ c_min; every pair has a direct or two-hop path; every slice's
+  low-latency graph is connected; not every unit on the same setting.
+  - The search is exhaustive over setting multisets for identical units when there are at most
+    200k of them, and greedy single-unit moves from the Opera combination otherwise.
+  - It falls back to the Opera combination unless the best combination beats it by 2%
+    (`margin`).
+- **Prediction:** the run's own flows (oracle), or a different-seed hot pattern (misprediction).
+- **Hot patterns** are drawn from their own seed, never aligned to a layout matching. This is
+  unlike StopRotor's `matching-*` elephant loads.
+
+## D28 (2026-12-06) — `relay_needs_direct`: RotorLB must not relay towards a rack it never reaches
+- **Problem.** With coverage < 1, some rack pairs never get a direct circuit. Opera's RotorLB
+  picks intermediates without looking at the schedule, so relayed data waits forever. Measured:
+  0 of 36 flows finished (`rand96-c50-norelayfix`, 3 hot rack pairs, 24 racks).
+- **Fix.** New `RlbMaster` parameter `relay_needs_direct` (default 0), passed as
+  `--relay-needs-direct` and as the `relay_needs_direct` key in `run_packet`'s `stoprotor` options.
+  - At start-up it marks every rack pair that has no circuit in any switch's matchings.
+  - It reuses StopRotor change 1's mask (`DecideOpts.delayed`): an intermediate in rack a accepts
+    no relayed data for rack b. The two masks are OR-ed when both are on.
+- **Every non-Opera SeriesRotor network runs with it.** At full coverage it masks nothing:
+  the Opera combination with the flag gives FCTs bit-identical to Opera
+  (`test_sst_fallback_is_bit_identical_to_opera_and_stacked_layout_runs_clean`).
+- **Code touched:** only `rlbMasterComponent.{h,cc}`, `configs/opera/packet.py` and
+  `packet.STOPROTOR_KEYS`, each with a default-off addition. StopRotor's own files, results and
+  experiments are unchanged (Godwin, 2026-12-06: "without touching the previous stoprotor code
+  and results").
+
+## D29 (2026-12-06) — Direct-wait RotorLB option (`direct_wait`)
+Godwin asked (2026-12-06) for packets to wait for the hot pairing's direct circuit instead of
+always going two-hop, to avoid two-hop's 50% bandwidth efficiency.
+- **Default.** `RlbMaster` parameter `direct_wait` = W slices, default 0, which is Opera's
+  RotorLB.
+- **How it works.** At each decision the master counts, for every ordered rack pair, the circuits
+  whose dwell starts within the next W slices (`countUpcoming`). Copies stacked on several units
+  all count, and so do held switches, because their timelines are read through `phaseAt`.
+- **What is held back.** In phase 1's two-hop proposals, a host in rack a keeps back from two-hop
+  up to `upcoming(a, b) × max_pkts` packets for rack b. That is what those direct circuits can
+  carry for that host, since RotorLB lets a host use at most `max_pkts` per circuit. Only the
+  excess is offered to intermediates, and it is scaled down proportionally across b's hosts.
+  Traffic for the circuit that is up now is unchanged (direct first, as in Opera).
+- **Why a window.** Two-hop is wasteful only when the network is loaded. A finite W keeps
+  two-hop's ability to use idle capacity for the excess, and a large W approaches direct-only
+  (RotorNet without indirection) for pairs that have circuits.
+- **Plumbing.** `--direct-wait` in `configs/opera/packet.py`, and key `direct_wait` in
+  `run_packet`'s options. These are default-off additions, as with D28.

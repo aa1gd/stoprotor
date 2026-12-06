@@ -48,7 +48,7 @@ switch had to be fully programmable.
   pair once per cycle, which is Opera. The selection algorithm then falls back to it whenever
   no other combination is predicted to win. Section 3.1 gives a menu with this property.
 - **It is cheap to simulate.** B is frozen before traffic starts, so a run is Opera with a
-  different schedule file. SST needs no changes (section 3.4).
+  different schedule file. SST needs only small, default-off RotorLB options (section 3.8, D28, D29).
 
 ### 2.2 Points to watch
 
@@ -236,15 +236,42 @@ continuously**, not for 1/N_m of the time.
 - Cost: holds of n units leave u − n rotating. That is the connectivity trade-off measured in
   Phase 5 (mean hops stay about 2.0 with held circuits shared).
 
-### 3.6 Simulator changes
+### 3.7 Direct-wait RotorLB (Godwin, 2026-12-06; D29)
 
-None in SST. `opera.to_schedule` and `opera.routes_bfs` take any `OperaLayout`, so a chosen
-configuration is a schedule file plus BFS routes. Three things to verify (7.2):
-- RotorLB and routing must accept a rack pair connected by more than one unit, in the same
-  slice or in different ones. Only symmetry is checked today, and no test covers this.
-- The static-switch baseline needs unequal matching counts per switch. `opera_layout` needs a
-  padded generalization.
-- StopRotor's controller and hold policies must run on a SeriesRotor layout (3.5).
+Godwin's request: "change the rotorlb algorithm such that packets are more likely to wait for the
+good hot-pairing configuration rather than always get sent via two hop", to get around the 50%
+bandwidth efficiency of two hops.
+
+- **Opera's RotorLB** (opera-sim's `newMatching`): when a circuit comes up, a host first sends
+  directly to the connected rack. It then offers *everything else* it has queued to intermediates
+  for two hops, up to its capacity. A hot pair with several direct circuits coming up soon
+  therefore still sends most of its bytes two-hop.
+- **Option `direct_wait` = W slices:**
+  - At each decision, count each rack pair's circuits whose dwell starts within the next W
+    slices. All stacked copies count.
+  - Keep back from two-hop what those circuits can carry for the host: count × `max_pkts`, the
+    host's per-circuit share.
+  - Offer only the excess to intermediates.
+- **Extremes:** W = 0 is Opera. A very large W approaches direct-only (no indirection) for pairs
+  that have circuits. That throws away two-hop's use of idle capacity, so W of about one cycle
+  is the expected sweet spot.
+
+### 3.8 Simulator changes
+
+`opera.to_schedule` and `opera.routes_bfs` take any `OperaLayout`, so a chosen configuration is a
+schedule file plus BFS routes. Checked in 7.2:
+- RotorLB and routing accept a rack pair connected by more than one unit, in the same slice or in
+  different ones (`test_seriesrotor.py`, stacked ideal-r6 run: all bytes delivered, 0 drops,
+  0 no-route).
+- The static-switch baseline (`hybrid_layout`) pads the rotating units' matching counts.
+- StopRotor's controller and hold policies run on a SeriesRotor layout (`rand96-c50+hold`).
+
+Two RotorLB options were added to `RlbMasterComponent`. Both default to off, so Opera and StopRotor
+runs are unchanged:
+- `relay_needs_direct` (D28). With coverage below 1, an intermediate may have no circuit to some
+  racks, and two-hop bytes it accepted for them were stranded (0 of 36 flows finished). With this
+  option, an intermediate never accepts bytes for a rack it has no circuit to.
+- `direct_wait` (D29, section 3.7).
 
 ---
 

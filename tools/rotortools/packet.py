@@ -45,7 +45,9 @@ STOPROTOR_KEYS = {"policy": "stop-policy", "metric": "stop-metric", "max_stopped
                   "allow_below_min_rotating": "allow-below-min-rotating", "ctrl_latency_ns": "ctrl-latency-ns",
                   "stopped_lowlat": "stopped-lowlat", "script_switch": "script-switch",
                   "script_from_ns": "script-from-ns", "script_until_ns": "script-until-ns", "log": "stop-log",
-                  "live_routing": "live-routing", "hold_aware": "hold-aware", "held_boost": "held-boost"}
+                  "live_routing": "live-routing", "hold_aware": "hold-aware", "held_boost": "held-boost",
+                  "relay_needs_direct": "relay-needs-direct",    # SeriesRotor (PLAN 7.2)
+                  "direct_wait": "direct-wait"}                  # SeriesRotor direct-wait (PLAN 7.3)
 
 
 def stoprotor_flags(cfg: dict | None) -> str:

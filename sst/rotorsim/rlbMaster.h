@@ -39,6 +39,11 @@ struct DecideOpts
     // instead of 1/u of its NIC, with the rack pair's total still limited to one circuit.
     bool boost        = false;
     int  circuit_pkts = 0;
+    // SeriesRotor direct-wait (PLAN 7.3; docs/design/seriesrotor.md §3.7): upcoming[a * n_racks + b] =
+    // circuits from rack a to rack b that come up within the look-ahead window. A host in rack a
+    // then proposes for two-hop only what exceeds upcoming x max_pkts (what those direct circuits
+    // can carry for it): the rest waits for the direct circuit. nullptr = Opera (no waiting).
+    const std::vector<int>* upcoming = nullptr;
 };
 
 class RlbMasterCore

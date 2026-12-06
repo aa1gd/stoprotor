@@ -84,6 +84,16 @@ RlbMaster::RlbMaster(SST::ComponentId_t id, SST::Params& params) : SST::Componen
     slice_stats_     = params.find<bool>("slice_stats", true);
     hold_aware_      = params.find<bool>("hold_aware", false);
     held_boost_      = params.find<bool>("held_boost", false);
+    relay_needs_direct_ = params.find<bool>("relay_needs_direct", false);
+    direct_wait_        = params.find<int>("direct_wait", 0);
+    if ( relay_needs_direct_ ) { // SeriesRotor: pairs with no direct circuit anywhere in the cycle
+        never_direct_.assign(static_cast<size_t>(n_racks_) * n_racks_, 1);
+        for ( int s = 0; s < u; s++ )
+            for ( const auto& m : schedule_.sw(s).matchings )
+                for ( int a = 0; a < n_racks_; a++ )
+                    if ( m[a] >= 0 ) never_direct_[static_cast<size_t>(a) * n_racks_ + m[a]] = 0;
+        for ( int a = 0; a < n_racks_; a++ ) never_direct_[static_cast<size_t>(a) * n_racks_ + a] = 0; // as hold_aware
+    }
     circuit_pkts_    = u * max_pkts; // max_pkts = NIC / u over the circuit's life; a circuit = one NIC's rate
     const uint64_t r_ps = schedule_.sw(0).reconfig_ps;
     if ( sp.kind != stop::Kind::NONE && ctrl_latency_ps_ + 2000 >= tick_ps_ - r_ps ) // + 2 x 1 ns control links
@@ -171,6 +181,31 @@ RlbMaster::decide()
     }
 }
 
+// SeriesRotor direct-wait: circuits per ordered rack pair whose dwell starts in (now, now + window].
+// Dwells start at offset + k * dwell; the matching is read inside the dwell's active part, so holds
+// (which shift timelines by whole dwells) are respected.
+void
+RlbMaster::countUpcoming(uint64_t now)
+{
+    upcoming_.assign(static_cast<size_t>(n_racks_) * n_racks_, 0);
+    const uint64_t end = now + static_cast<uint64_t>(direct_wait_) * tick_ps_;
+    for ( int s = 0; s < schedule_.numSwitches(); s++ ) {
+        const SwitchSchedule& sw = schedule_.sw(s);
+        const int64_t         D  = static_cast<int64_t>(sw.dwell_ps);
+        const int64_t         rel = static_cast<int64_t>(now) - sw.offset_ps;
+        int64_t k = rel < 0 ? 0 : rel / D + 1;
+        for ( int64_t t = sw.offset_ps + k * D; t <= static_cast<int64_t>(end); t += D ) {
+            if ( t <= static_cast<int64_t>(now) ) continue;
+            const Phase p = schedule_.phaseAt(s, static_cast<uint64_t>(t) + sw.reconfig_ps);
+            if ( !isUp(p.state) ) continue;
+            const auto& m = sw.matchings[p.matching];
+            for ( int a = 0; a < n_racks_; a++ )
+                if ( m[a] >= 0 ) upcoming_[static_cast<size_t>(a) * n_racks_ + m[a]]++;
+        }
+    }
+    upcoming_t_ = now;
+}
+
 void
 RlbMaster::decideSwitch(int s, uint64_t now)
 {
@@ -191,6 +226,17 @@ RlbMaster::decideSwitch(int s, uint64_t now)
             opts.delayed = &delayed;
             delayed_rounds_++;
         }
+    }
+    if ( relay_needs_direct_ ) { // SeriesRotor (PLAN 7.2): never relay towards a rack with no circuit
+        if ( opts.delayed == nullptr )
+            delayed = never_direct_;
+        else
+            for ( size_t i = 0; i < delayed.size(); i++ ) delayed[i] |= never_direct_[i];
+        opts.delayed = &delayed;
+    }
+    if ( direct_wait_ > 0 ) {
+        if ( upcoming_t_ != now ) countUpcoming(now);
+        opts.upcoming = &upcoming_;
     }
     if ( held_boost_ && p.state == CircuitState::STOPPED ) {
         opts.boost        = true;

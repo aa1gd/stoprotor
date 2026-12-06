@@ -69,7 +69,13 @@ public:
         { "hold_aware", "StopRotor change 1: intermediates accept no relayed data whose second hop a hold "
                         "pushes back (racks also re-relay stranded data; Rack param hold_aware)", "0" },
         { "held_boost", "StopRotor change 2: on a held circuit a host may use the whole circuit, not 1/u of "
-                        "its NIC", "0" })
+                        "its NIC", "0" },
+        { "relay_needs_direct", "SeriesRotor (PLAN 7.2): an intermediate accepts no relayed data for a rack it "
+                                "never has a direct circuit to in the schedule (needed when B's settings leave "
+                                "some rack pairs without a direct circuit). 0 = Opera's RotorLB", "0" },
+        { "direct_wait", "SeriesRotor direct-wait: look-ahead window in ticks (slices). A host offers for two-hop "
+                         "only the traffic its direct circuits starting within the window cannot carry. "
+                         "0 = Opera's RotorLB", "0" })
 
     SST_ELI_DOCUMENT_PORTS(
         { "rack%(racks)d", "Control link to Rack <n> (Rack port 'rlb')", { "rotorsim.DataEvent" } },
@@ -114,6 +120,12 @@ private:
     bool     direct_only_ = false; // leftover_scope = direct
     bool     slice_stats_ = true;
     bool     hold_aware_ = false, held_boost_ = false;
+    bool              relay_needs_direct_ = false; // SeriesRotor (PLAN 7.2)
+    int               direct_wait_ = 0;              // SeriesRotor direct-wait window, ticks
+    std::vector<int>  upcoming_;                     // circuits per rack pair starting in the window
+    uint64_t          upcoming_t_ = UINT64_MAX;
+    void              countUpcoming(uint64_t now);
+    std::vector<char> never_direct_;               // [a * n + b] = 1 if racks a, b never share a circuit
     int      circuit_pkts_ = 0;
     uint64_t boosted_commits_ = 0, delayed_rounds_ = 0;
     std::ofstream stops_csv_, slices_csv_;

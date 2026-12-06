@@ -101,6 +101,18 @@ RlbMasterCore::phase1(const std::vector<int>& src, const std::vector<int>& dst)
     for ( int s : src ) {
         IVec t = wq_[s][1];
         for ( int d : dst ) t[d] = 0;
+        if ( opts_.upcoming ) { // direct-wait: keep back what this host's upcoming direct circuits carry
+            const int n = H_ / hpr_, a = s / hpr_;
+            for ( int b = 0; b < n; b++ ) {
+                const int reserve = (*opts_.upcoming)[static_cast<size_t>(a) * n + b] * max_pkts_;
+                if ( b == a || reserve <= 0 ) continue;
+                long q = 0;
+                for ( int j = b * hpr_; j < (b + 1) * hpr_; j++ ) q += t[j];
+                if ( q <= 0 ) continue;
+                const long allowed = std::max(0L, q - reserve);
+                for ( int j = b * hpr_; j < (b + 1) * hpr_; j++ ) t[j] = static_cast<int>(t[j] * allowed / q);
+            }
+        }
         proposals_[s] = fairshare1d(t, cap_send_[s], true, rng_);
     }
 }
