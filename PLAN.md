@@ -24,6 +24,7 @@
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
 | 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.7 Tiers 1–3, corrected max reruns, and supplemental cases completed; results and complete raw archive recorded; published electrical-baseline overlays and partner sign-off remain pending) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
+| 7 | SeriesRotor: two rotors in series, demand-aware Opera (`NEWPLAN.md`) | small-scale results before 12/18 | ☐ (design and plan written 2026-12-06) |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
 steps 1–2 by **11/30**, step 3 and the presentation by **12/7**, and step 4 (optional)
@@ -850,3 +851,127 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   date. Include a live or recorded visualizer demo. Illustrate why many small rotors
   beat few large ones (Isabel's point in the proposal).
 - ☐ 6.2 Paper (due 12/18), built from `docs/results/*.md` and `docs/decisions.md`.
+
+---
+
+## Phase 7 — SeriesRotor: two rotors in series (added 2026-12-06, Godwin's `NEWPLAN.md`)
+
+> **Idea and feedback:** [`NEWPLAN.md`](NEWPLAN.md) (Godwin) and
+> [`docs/design/seriesrotor.md`](docs/design/seriesrotor.md) (design and feedback). Before
+> starting, read the design note, sections 1.2 and 2.
+>
+> **In one line:** a slow, programmable switch B in front of each fast rotor A relabels A's ports
+> (P⁻¹ A P). It is set from historical traffic, so the rotor's cycle contains the hot matching
+> H, while the choice of P keeps the network as close to Opera's full coverage as possible.
+>
+> **Ground rules:**
+> - Graph and LP analysis first. SST only at 8 racks/4 switches and 24 racks/6 switches with
+>   `--quick` flows. **Every simulation must finish in under 15 minutes** (Godwin).
+> - 108 racks: analysis only, plus at most one SST run if it is under 15 minutes.
+> - No C++ changes are expected: the design is a different schedule file (design note §2.4).
+> - **Hot patterns are drawn independently of the layout**, never aligned to an Opera matching.
+> - "No worse than Opera" means: within the spread of Opera over 3 layout seeds.
+
+### ☐ 7.1 Layout generator, algorithms and "randomness" metrics (Python only)
+- **Deliverables:** `tools/rotortools/seriesrotor.py`, with:
+  - `relabel(layout, P_per_switch)`;
+  - `solve_conjugate(A_k, H, rng)`, which returns P with P⁻¹ A_k P = H;
+  - `hot_matchings(D, theta)`: symmetrize D, then greedy max-weight matchings;
+  - the algorithms `opera`, `iso`, `naive`, `search`, `ideal` and `hybrid`, with the knobs r,
+    placement (`spread | aligned`) and h (design note §2.2);
+  - `metrics(layout, hot)`: coverage, multiplicity Gini and entropy, two-hop reachability,
+    per-slice mean and maximum hops, disconnected slices, hot direct share, and LP throughput
+    bounds (uniform, hot, and 20 random permutations);
+  - `hardware(design)`, which counts ports and fibers (design note §4).
+- Analysis script `experiments/seriesrotor/graph/run.py` → `results/seriesrotor/graph/` (CSV
+  and PNG). It covers 8/4, 24/6 and 108/6, every algorithm, r = 0…u, and 5 seeds.
+- **Accept when** (pytest):
+  - relabeled layouts pass `Schedule.validate` (symmetric), and each switch's matchings stay
+    disjoint;
+  - `solve_conjugate` gives exactly H;
+  - `iso` gives every metric equal to Opera's;
+  - `naive` reproduces the ≈ 66% coverage of design note §1.2(c);
+  - `search` gives coverage ≥ `naive`'s at every r, and its moves keep H;
+  - `ideal` with r = 2 has coverage 1.0;
+  - `hybrid` covers all pairs with its u − 1 rotors;
+  - the 108-rack analysis of every algorithm runs in under 2 minutes.
+- **Report:** how close `search` gets to `ideal`. That is the cost of the series hardware.
+
+### ☐ 7.2 SST wiring and smoke tests
+- **Deliverables:** `experiments/seriesrotor/<workload>/run.py` and `params.yaml`, reusing
+  `stopexp`'s harness. A layout block in the parameters selects the network:
+  `series: {alg, r, placement, h, hot_from}`. `hot_from` is either a seeded random matching or
+  a demand file. New elephant pairings:
+  - `hotmatch`: a symmetric hot matching drawn from its own seed, not taken from the layout;
+  - `hotderange`: the existing `rack` pairing, with its seed decoupled from the layout;
+  - `mispredict`: the schedule is built for H, and the traffic follows H′.
+- `opera_layout` is generalized to unequal matching counts per switch, by padding (for
+  `hybrid`).
+- **Accept when:**
+  - a 24-rack run with duplicate pairs (r = u, `aligned`) completes, with byte conservation, 0
+    drops and 0 packets on a reconfiguring switch;
+  - `opera` through the new path gives FCTs bit-identical to `stopexp`'s Opera run;
+  - `iso` gives the same per-flow FCTs as Opera once its racks are relabeled;
+  - every config × workload smoke run (`--quick`) takes about a minute or less.
+
+### ☐ 7.3 Small-scale evaluation (8/4 and 24/6)
+- **Configs:**
+  - `opera` (3 layout seeds);
+  - `naive` and `search` × r ∈ {1, 2, 3, u} × {`spread`, `aligned`};
+  - `search` with h = 2;
+  - `hybrid`;
+  - `ideal` (if it fits the schedule format);
+  - StopRotor `sum-n1-w2+ha+hb` on the same workloads.
+- **Workloads** (design note §5):
+  - hot matching: 1 per rack and all 6 hosts per rack, at 5 MB and 20 MB;
+  - hot derangement;
+  - mispredicted hot pattern;
+  - shuffle;
+  - `host-f75`;
+  - Datamining and Websearch `--quick`;
+  - hot matching + Datamining 25% background.
+- **Outputs:** `results/seriesrotor/small/`:
+  - runs.csv (wall time, peak memory, seeds);
+  - mean and p99 bulk FCT;
+  - low-latency p99;
+  - measured hop counts.
+- **Accept when:**
+  - every run finishes in under 15 minutes;
+  - the table and a Pareto plot are produced: hot-workload gain against uniform-workload loss,
+    one point per config, with an axis for hardware cost;
+  - each result is classified against Opera's seed band (better, within the band, worse).
+  - **If no config beats Opera on the hot matching at 24/6, stop and report before 7.4.**
+
+### ☐ 7.4 The cycle-length knob ("small N and more switches")
+- **At 24 racks, sweep u ∈ {3, 4, 6, 8, 12}** (N_m = 8, 6, 4, 3, 2). Run Opera and `search`
+  with r = u at each u, on the hot matching and shuffle, as quick SST runs.
+  - Comparing at equal u isolates the design's effect.
+  - Comparing at equal hardware ports puts SeriesRotor with h = u against Opera with 2u (design
+    note §4).
+- **At 108 racks, analysis only:** rotors that cycle fewer matchings than full coverage needs
+  (N_m′ ∈ {18, 9, 6, 3}). Report coverage, two-hop reachability and the LP bounds, uniform and
+  hot.
+- *(Stretch)* **B rotating slowly through K settings, pinned on H** (StopRotor applied to the
+  slow rotor): coverage over K cycles, LP bounds.
+- **Accept when:**
+  - the gain against N_m is plotted next to the bound 1/N_m (design note §1.2(d));
+  - the plan's claim that "small N_m and more switches help" is confirmed or refuted with
+    numbers.
+
+### ☐ 7.5 Hardware accounting
+- **Deliverables:** a table of switches, ports and fibers for every evaluated config, at 8, 24
+  and 108 racks, from `seriesrotor.hardware`, with performance per unit of hardware.
+- **Accept when:** every config in 7.3 and 7.4 has a row, and the configs within 1.5× of
+  Opera's ports are marked.
+
+### ☐ 7.6 Write-up
+- `docs/results/seriesrotor.md`, plus a short memo for Isabel and Godwin (as for StopRotor):
+  - the best config;
+  - where it beats Opera;
+  - where and why it loses;
+  - "randomness" metrics against performance;
+  - the hardware table;
+  - the 108-rack outlook from the analysis.
+- Also: the progress log, decisions and deviations.
+- Isabel's full-scale runs are **not** planned. Propose any that the small results justify.
+- **Accept when:** Godwin signs off.
