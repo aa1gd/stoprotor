@@ -282,3 +282,26 @@ the largest-flow report was not reduced by the 81-packet allocation already remo
   control-data processing, so full-scale runtime impact is not established by small tests.
 - Old Tier 1 and replay results remain immutable. New max-policy results belong to this
   implementation version; full max reevaluation and Tier 2 are not authorized by this fix.
+
+## D25 (2026-12-06) — Tier 2 reporting and baseline preparation
+Isabel authorized plotting/diagnostic fixes, preparation of the 24 new cases with existing
+Opera baselines, and quick tests only. Full Tier 2 evaluation still requires a later go-ahead.
+- Plot every configuration present, not only Tier 1. Keep all seven Tier 2/Opera series;
+  reuse the established palette with distinct markers/styles beyond five non-baseline series.
+  Size the figure/legend so labels fit; support plots without Opera and taller all-bulk tables.
+  Mark incomplete cases explicitly so censored completed-flow means are not mistaken for wins.
+- Before SST work directories are removed, retain `raw/racks_<tag>.csv` and
+  `raw/stdout_<tag>.txt`. Add NIC-expiration and re-relay totals to `runs.csv`. This is output
+  retention only; simulation, NIC dispatch, stopping rules, seeds, and limits do not change.
+- `python3 -m rotortools.tier2prep` validates and copies only the four required full-scale,
+  completed Opera baselines into a fresh completion-mode results root. Record original source
+  commit/root, parameter hashes, and raw-file hashes. Never move or rewrite source results.
+- Use one shared nominal matrix helper for preparation and execution. Tier 2 has 28 nominal
+  entries; four Opera entries are already complete in the prepared root, leaving 24 new cases.
+  `--list` remains a nominal listing, not a count after resume filtering.
+- Original Opera runs predate detailed diagnostic retention: missing per-rack counters/stdout
+  remain explicitly unavailable rather than being invented or filled with zeros. Copied hold
+  logs retain their original accounting version; do not apply new-metric checks to legacy logs.
+- The prepared manifest pins the current committed code and records baseline provenance. A
+  parameter-hash match alone does not establish compatibility with arbitrary model changes;
+  these baseline reuses rely on the verified preservation of Opera in D24.

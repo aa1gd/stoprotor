@@ -969,3 +969,40 @@ Format:
 - Limits: full max-policy results still describe the old implementation; their reevaluation
   is not in this authorization. Full-scale FIFO-report processing cost is not benchmarked.
   Tier 2 remains unstarted; full-scale acceptance and partner sign-off remain pending.
+
+## 2026-12-06 — P5.7: Tier 2 reporting and preparation (D25)
+- Author/session: Isabel (Codex). Authorized plotting fixes, retained diagnostics, preparation
+  using existing Opera baselines, and quick tests. No full Tier 2, push, PR, or merge.
+- Branch: `phase5/5.7-tier2-preparation`, based on accounting fix `59e312a`.
+- Done:
+  - Select every configuration present in plots, including all seven Tier 2/Opera series;
+    distinguish repeated palette colors with markers/styles, fit legends/labels, and mark
+    unfinished cases so completed-flow statistics are visibly censored.
+  - Retain `raw/racks_<tag>.csv` and `raw/stdout_<tag>.txt` before workdir cleanup. Add exact
+    nullable-integer NIC-expiration/re-relay totals; missing legacy baseline diagnostics stay
+    unknown rather than being zero-filled or causing new large counters to be rounded.
+  - Share the nominal matrix builder with `python3 -m rotortools.tier2prep`. The preparation
+    tool requires a fresh destination and committed source, validates/copies four completed
+    Opera baselines with parameter/file hashes and provenance, and plans 24 new cases.
+    The normal full-mode resume filter skips those baseline rows; nominal `--list` shows 28.
+  - Simulation sources, NIC boosting, rules, seeds, and full/quick parameter YAMLs are unchanged.
+- Evidence:
+  - Python suite: **193 passed**, 253.67 s. Final reporting/preparation regressions separately:
+    **8 passed**, 2.80 s (includes two later checks for exact counters with reused baselines
+    and visible incomplete-case labeling). Test fixtures verify preparation without SST,
+    refusal of overwrite/incomplete/mismatched baselines, and baseline skipping on resume.
+  - Actual Tier 2 **quick** smoke: 28 cases (Opera + six new rules at one small load per
+    workload). All retain diagnostic files; summary expiration/re-relay totals equal the
+    saved per-rack totals. All four quick Opera FCT files match the prior files byte-for-byte.
+  - Twenty-seven cases complete at default quick caps. `sum-n3-nobump+ha+hb` Shuffle reaches
+    its 30 ms quick cap at 18,719/19,872 flows. Preserve that result; a separate 24-rack test
+    with a 100 ms cap completes all flows at **35.246502 ms**. Full Shuffle stays at 200 ms;
+    no parameter file is extended, and censored means are not treated as complete results.
+  - Seven-series Datamining and all-bulk plots visually inspected. Final quick plots are
+    regenerated with `--replot` only, with unchanged FCT hashes and no SST rerun.
+  - Existing local result trees are hash-verified unchanged. Validation artifacts:
+    `local-runs/tier2-preparation-checks-20261206-v1/`. Full prepared destination:
+    `local-runs/stoprotor-tier2-20261206-v1/`, created from the recorded local commit with
+    only copied Opera baseline results, pending-case manifest, and launch instructions.
+- Full Tier 2 remains unstarted. Original Opera per-rack diagnostics were not retained and
+  cannot be reconstructed by copying; their provenance/absence is recorded explicitly.

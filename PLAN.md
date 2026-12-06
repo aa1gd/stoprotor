@@ -785,6 +785,14 @@ leftover − w · waiting, and the top n stop. RotorNet and Opera use `NoStop`.
 - Validation: FIFO accounting unit tests, SST mismatch regression, and comparison with retained
   pre-fix packet results and hold decisions. Full-scale acceptance remains unchecked.
 
+#### Tier 2 reporting and preparation (Isabel; D25)
+- Plot all selected configurations, including the six Tier 2 rules plus Opera, without
+  palette truncation or failure when Opera is absent. Retain full rack counters and stdout.
+- Prepare a separate results root containing four validated/reused Opera baselines and a
+  manifest of exactly 24 new cases. Preserve baseline source/version and hash provenance.
+- Quick validation is in scope; full Tier 2 runs, push, PR, and merge are not. Simulation,
+  NIC boosting, whole-dwell behavior, and evaluation limits remain unchanged.
+
 ### ☐ 5.8 *(Optional)* Visualizer: a stop/resume scenario
 - A small scenario: 8 racks, 4 switches, one elephant flow.
 - It shows a switch entering `STOPPED`, the live-map paths around it, and its resume with a

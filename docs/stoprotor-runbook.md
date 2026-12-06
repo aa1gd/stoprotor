@@ -101,6 +101,42 @@ Run counts: **Tier 1** 45 runs (Datamining 15, Websearch 15, shuffle 5, elephant
 **Tier 2** 24 runs (6 per workload, at one load each; its Opera runs are already done in Tier 1).
 **Tier 3** 6 runs.
 
+### Preparing Tier 2 separately (D25)
+
+The default Tier 2 matrix lists **28 nominal entries**: six new rules plus Opera for each of
+four workloads. To run only the 24 new cases in a separate directory, first copy the required
+Opera baselines with the preparation tool. It validates completion, counts, termination
+metadata and parameter hashes, copies raw files with hash verification, and records their
+original source commit. It never runs SST and refuses an existing destination. Use a clean,
+committed checkout and a baseline version whose Opera behavior is known to be compatible.
+
+```powershell
+.\scripts\dev.ps1 run python3 -m rotortools.tier2prep --baseline-root /work/local-runs/stoprotor-evaluation-20261205-v1 --out-root /work/local-runs/stoprotor-tier2-20261206-v1
+```
+```bash
+scripts/dev.sh run python3 -m rotortools.tier2prep --baseline-root /work/local-runs/stoprotor-evaluation-20261205-v1 --out-root /work/local-runs/stoprotor-tier2-20261206-v1
+```
+
+The destination contains four baseline rows in `stoprotor/<workload>/completion/runs.csv`,
+`manifest.json` (24 pending cases and source/file provenance), and `pending-cases.csv`.
+Baseline rows are marked `result_origin=reused_tier1`; newly simulated rows use `simulated`.
+The existing baseline source is preserved. In particular, absent old NIC-expiration/re-relay
+counters are unknown, not zero. Original baseline hold logs keep their original metric version.
+
+After the full-run go-ahead, use this destination with `run_all.py --tier 2 --jobs 5
+--stop-on-completion`, forwarding `STOPROTOR_RESULTS_DIR` through `run env` as described below.
+The normal resume filter skips the four copied baselines. `--list` still displays 28 nominal
+entries; the preparation manifest identifies the 24 new ones. Keep quick-test destinations
+separate: `--quick` intentionally reruns its small cases and must not use the full prepared root.
+
+Plots now include every configuration present, including all seven Tier 2/Opera series.
+An asterisk marks a configuration with unfinished flows; its displayed statistics cover only
+the completed flows and must not be treated as an uncensored performance comparison.
+New runs retain `raw/racks_<config>@<load>.csv` and `raw/stdout_<config>@<load>.txt` before
+temporary SST files are deleted. `runs.csv` adds `rlb_expired` and `rlb_rerelayed`; per-rack
+files retain all transport/queue counters. These are completion-time snapshots, not necessarily
+fully drained control queues. Per-packet tracing is not enabled by this retention.
+
 ## 2. Running
 
 One command runs every workload of a tier, in this order: elephant, shuffle, Datamining,
