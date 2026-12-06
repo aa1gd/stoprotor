@@ -1037,3 +1037,34 @@ Format:
 - Parent integration target: `phase5/5.7-stop-on-completion`, retaining completion support,
   the accounting correction, and Tier 2 reporting commits by fast-forward. Main is untouched.
   Partner sign-off and published electrical-baseline overlays remain pending for 5.7.
+
+## 2026-12-06 — P7.1–7.3: SeriesRotor menus, selection, SST runs, and direct-wait RotorLB
+- Author/session: Godwin (Claude Code). StopRotor code, experiments and results untouched;
+  shared RotorLB code only gained two default-off options.
+- Added `tools/rotortools/seriesrotor.py`, which provides:
+  - menus: M1 shift menu on an equivariant symmetric factorization; M2 Opera + random
+    relabelings;
+  - demand-capped selection with stacking, c_min, connectivity and fallback rules, plus an
+    optional LP objective;
+  - hybrid and ideal baselines, metrics and hardware counts.
+- Added `tools/rotortools/seriesexp.py` (harness) and `experiments/seriesrotor/{graph,small}/`.
+- SST: added `relay_needs_direct` (D28). Below full coverage, an intermediate no longer accepts
+  bytes for racks it has no circuit to; without it, 0 of 36 flows finished.
+- SST: added `direct_wait` (D29), at Godwin's request. A host keeps back from two-hop what its
+  direct circuits starting within W slices can carry.
+- Evidence:
+  - `tests/python/test_seriesrotor.py` passes (11 tests).
+  - The Opera-combination fallback is bit-identical to Opera.
+  - The stacked ideal-r6 run: all bytes delivered, 0 drops, 0 no-route.
+  - 550 SST runs at r24 and r8: max 144 s, 0.8 GB, 0 drops.
+  - Results in `docs/results/seriesrotor.md`, `results/seriesrotor/`.
+- Outcome:
+  - The 7.1 gate failed: menus give 1.0× hot circuits at ≥ 90% coverage.
+  - Menus are 16–128% slower than Opera on hot workloads at r24.
+  - ideal-r6 + direct-wait (W = 24–48) is −7% to −12% on hot matchings. hybrid + direct-wait
+    (W = 60) is −4% to −11%. Both are 15–45% slower on mispredicted or deranged traffic.
+  - Direct-wait on plain Opera at W = 24 is neutral.
+- Left over:
+  - 7.3: h = 2 variant, gain-vs-r plot.
+  - `host-f75` fallback: neither score falls back.
+  - 7.4–7.6 wait for Godwin's review at the gate.

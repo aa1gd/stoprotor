@@ -24,7 +24,7 @@
 | 4 | Opera interactive step-through visualizer | 11/23 | ☑ |
 | 5 | StopRotor: four stop policies, evaluated on four workloads | code and small tests ~12/7; full runs before 12/18 | ☐ (5.7 Tiers 1–3, corrected max reruns, and supplemental cases completed; results and complete raw archive recorded; published electrical-baseline overlays and partner sign-off remain pending) |
 | 6 | Presentation and paper | 12/7, 12/18 | ☐ |
-| 7 | SeriesRotor: two rotors in series, demand-aware Opera (`NEWPLAN.md`) | small-scale results before 12/18 | ☐ (design and plan written 2026-12-06) |
+| 7 | SeriesRotor: two rotors in series, demand-aware Opera (`NEWPLAN.md`) | small-scale results before 12/18 | ☐ (7.1–7.2 done; 7.3 run, gates fired, stopped for review: menus lose to Opera; programmable hot slot + direct-wait RotorLB wins 4–12% on hot matchings; see `docs/results/seriesrotor.md`) |
 
 The proposal's deadlines are: Opera replicated and visualized by **11/23**, StopRotor
 steps 1–2 by **11/30**, step 3 and the presentation by **12/7**, and step 4 (optional)
@@ -871,11 +871,11 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
 > - Graph and LP analysis first. SST only at 8 racks/4 units and 24 racks/6 units with `--quick`
 >   flows. **Every simulation must finish in under 15 minutes** (Godwin).
 > - 108 racks: analysis only, plus at most one SST run if it is under 15 minutes.
-> - No C++ changes are expected: a frozen B is just a different schedule file (design note §3.4).
+> - A frozen B is just a different schedule file; RotorLB gets two default-off options (D28 `relay_needs_direct`, D29 `direct_wait`).
 > - **Hot patterns are drawn independently of the layout.**
 > - "No worse than Opera" means: within the spread of Opera over 3 layout seeds.
 
-### ☐ 7.1 Menus, selection algorithm and "randomness" metrics (Python only)
+### ☑ 7.1 Menus, selection algorithm and "randomness" metrics (Python only)
 - **Deliverables:** `tools/rotortools/seriesrotor.py`, with:
   - **Menus** (design note §3.1):
     - M1: identical units, cyclic factorization, translation settings, K from u to N/2;
@@ -914,8 +914,10 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   hot-only bound.
 - **If no menu gives more than 1.2× hot circuits at ≥ 90% coverage at 24 racks, stop and report
   before 7.2.**
+- **Outcome (2026-12-06):** gate failed (all menus 1.0× at ≥ 90% coverage at 24 and 108 racks;
+  1.21× at 8). Godwin asked to go on to SST anyway. Results: `docs/results/seriesrotor.md` §1.
 
-### ☐ 7.2 SST wiring and smoke tests
+### ☑ 7.2 SST wiring and smoke tests
 - **Deliverables:**
   - `experiments/seriesrotor/<workload>/run.py` and `params.yaml`, reusing `stopexp`'s
     harness;
@@ -972,6 +974,10 @@ The five changes proposed after 5.6's small-scale finding (`docs/stoprotor-memo.
   - the gain on very hot pairs is plotted against the copies r, for stacking alone and for
     stack-then-hold, next to the bound r/N_m.
   - **If no config beats Opera on any hot workload at 24/6, stop and report before 7.4.**
+- **Status (2026-12-06): run, stopped at the gate for review.** No menu config beats Opera on any
+  hot workload; the ideal-stacking and hybrid baselines with direct-wait RotorLB (D29, added at
+  Godwin's request) beat Opera by 4–12% on hot matchings. Not yet done: the h = 2 variant, and
+  the plot of gain against r next to r/N_m. Results: `docs/results/seriesrotor.md` §2, §4.
 
 ### ☐ 7.4 The cycle-length knob ("small N and more switches")
 - **At 24 racks, sweep u ∈ {3, 4, 6, 8, 12}** (N_m = 8, 6, 4, 3, 2). Run Opera and SeriesRotor at

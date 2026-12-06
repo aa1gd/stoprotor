@@ -1,0 +1,70 @@
+# SeriesRotor small-scale evaluation (PLAN 7.3). Sizes: StopRotor's quick network (24 racks, 6
+# units, 6 hosts/rack) and Opera's Fig 5 example size (8 racks, 4 units). Hot patterns are drawn
+# from hot_seed, independent of every layout. B's settings are chosen at t = 0 from the run's own
+# flows (oracle prediction) unless predict_seed is given (misprediction).
+seed: 1
+hosts_per_rack: 6
+cutoff_bytes: 15000000
+wait_lookahead: 0
+sizes:
+  r24: {racks: 24, switches: 6}
+  r8:  {racks: 8, switches: 4}
+configs:
+  opera-s2: {kind: opera, layout_seed: 2}          # = the StopRotor quick layout
+  opera-s3: {kind: opera, layout_seed: 3, sizes: [r24]}   # seed 3 has a disconnected slice at 8 racks
+  opera-s5: {kind: opera, layout_seed: 5, sizes: [r8]}
+  opera-s4: {kind: opera, layout_seed: 4}
+  shiftrot-c75: {kind: series, menu: shift, hw_order: rotated, c_min: 0.75}
+  shiftrot-c50: {kind: series, menu: shift, hw_order: rotated, c_min: 0.5}
+  rand96-c90: {kind: series, menu: random, K: 96, c_min: 0.9, sizes: [r24]}
+  rand96-c75: {kind: series, menu: random, K: 96, c_min: 0.75, sizes: [r24]}
+  rand96-c50: {kind: series, menu: random, K: 96, c_min: 0.5, sizes: [r24]}
+  rand16-c50: {kind: series, menu: random, K: 16, c_min: 0.5, sizes: [r8]}
+  hybrid: {kind: hybrid}
+  # hot-only reference (design note §3.1): not realizable with a fixed menu
+  ideal-r2: {kind: ideal, r: 2, sizes: [r24]}
+  ideal-r3: {kind: ideal, r: 3, sizes: [r24]}
+  ideal-r6: {kind: ideal, r: 6, sizes: [r24]}
+  rand96-c50-norelayfix: {kind: series, menu: random, K: 96, c_min: 0.5, relay_needs_direct: false, sizes: [r24], only: [hotracks3-6x20MB]}  # shows stranding
+  stoprotor-s2: {kind: opera, layout_seed: 2, stop: sum-n1-w2+ha+hb, sizes: [r24]}  # StopRotor's best rule
+  rand96-c50+hold: {kind: series, menu: random, K: 96, c_min: 0.5, stop: sum-n2-w2+ha+hb, sizes: [r24]}
+  # direct-wait (Godwin, 2026-12-06): RotorLB keeps back from two-hop what a host's direct circuits
+  # starting within `direct_wait` slices can carry (one cycle = 24 slices at 24 racks, 30 for hybrid)
+  opera-s2-dw24: {kind: opera, layout_seed: 2, direct_wait: 24, sizes: [r24]}
+  opera-s2-dw72: {kind: opera, layout_seed: 2, direct_wait: 72, sizes: [r24]}
+  opera-s2-dw240: {kind: opera, layout_seed: 2, direct_wait: 240, sizes: [r24]}
+  ideal-r3-dw24: {kind: ideal, r: 3, direct_wait: 24, sizes: [r24]}
+  ideal-r6-dw24: {kind: ideal, r: 6, direct_wait: 24, sizes: [r24]}
+  ideal-r6-dw12: {kind: ideal, r: 6, direct_wait: 12, sizes: [r24]}
+  ideal-r6-dw48: {kind: ideal, r: 6, direct_wait: 48, sizes: [r24]}
+  ideal-r6-dw72: {kind: ideal, r: 6, direct_wait: 72, sizes: [r24]}
+  ideal-r2-dw24: {kind: ideal, r: 2, direct_wait: 24, sizes: [r24]}
+  ideal-r6-dw240: {kind: ideal, r: 6, direct_wait: 240, sizes: [r24]}
+  hybrid-dw30: {kind: hybrid, direct_wait: 30, sizes: [r24]}
+  hybrid-dw15: {kind: hybrid, direct_wait: 15, sizes: [r24]}
+  hybrid-dw60: {kind: hybrid, direct_wait: 60, sizes: [r24]}
+  hybrid-dw90: {kind: hybrid, direct_wait: 90, sizes: [r24]}
+  rand96-c75-dw24: {kind: series, menu: random, K: 96, c_min: 0.75, direct_wait: 24, sizes: [r24]}
+  rand96-c75-dw72: {kind: series, menu: random, K: 96, c_min: 0.75, direct_wait: 72, sizes: [r24]}
+  shiftrot-c75-dw24: {kind: series, menu: shift, hw_order: rotated, c_min: 0.75, direct_wait: 24, sizes: [r24]}
+workloads:
+  # hot only
+  hotmatch-1x20MB: {hot: matching, per_rack: 1, size_bytes: 20000000, hot_seed: 11, stop_ms: 300}
+  hotmatch-6x5MB:  {hot: matching, per_rack: 6, size_bytes: 5000000, hot_seed: 11, stop_ms: 300}
+  hotmatch-6x40MB: {hot: matching, per_rack: 6, size_bytes: 40000000, hot_seed: 11, stop_ms: 600}
+  hotmatch-1x100MB: {hot: matching, per_rack: 1, size_bytes: 100000000, hot_seed: 11, stop_ms: 600}
+  hotracks3-6x20MB: {hot: racks, k: 3, per_rack: 6, size_bytes: 20000000, hot_seed: 11, stop_ms: 300, sizes: [r24]}
+  hotracks1-4x20MB: {hot: racks, k: 1, per_rack: 4, size_bytes: 20000000, hot_seed: 11, stop_ms: 300, sizes: [r8]}
+  hotderange-6x5MB: {hot: derange, per_rack: 6, size_bytes: 5000000, hot_seed: 11, stop_ms: 300}
+  # very hot pairs + background (stacking where the two-hop tax costs capacity)
+  hotracks3+shuffle: {hot: racks, k: 3, per_rack: 6, size_bytes: 20000000, hot_seed: 11, bg: shuffle, bg_bytes: 100000, stop_ms: 400, sizes: [r24]}
+  hotracks3+dm25: {hot: racks, k: 3, per_rack: 6, size_bytes: 20000000, hot_seed: 11, bg: datamining, bg_load: 25, bg_window_s: 0.02, bg_max_bytes: 15000000, stop_ms: 400, sizes: [r24]}
+  hotmatch1+dm25: {hot: matching, per_rack: 1, size_bytes: 20000000, hot_seed: 11, bg: datamining, bg_load: 25, bg_window_s: 0.02, bg_max_bytes: 15000000, stop_ms: 400}
+  # wrong prediction: B set for hot pattern 99, traffic follows 11
+  mispredict-hotracks3: {hot: racks, k: 3, per_rack: 6, size_bytes: 20000000, hot_seed: 11, predict_seed: 99, stop_ms: 300, sizes: [r24]}
+  mispredict-hotmatch-6x5MB: {hot: matching, per_rack: 6, size_bytes: 5000000, hot_seed: 11, predict_seed: 99, stop_ms: 300}
+  # no hot structure (the fallback should give Opera)
+  shuffle: {bg: shuffle, bg_bytes: 100000, stop_ms: 300}
+  host-f75-5MB: {bg: host, bg_frac: 0.75, bg_bytes: 5000000, stop_ms: 300}
+  datamining25: {bg: datamining, bg_load: 25, bg_window_s: 0.02, bg_max_bytes: 15000000, stop_ms: 300}
+  websearch5: {bg: websearch, bg_load: 5, bg_window_s: 0.05, stop_ms: 300}
