@@ -1,0 +1,11 @@
+# SeriesRotor graph analysis (PLAN 7.1; docs/design/seriesrotor.md §2.2, §3.1, §4). No SST.
+# Very hot traffic (cap << demand): the score then counts every useful copy, so "hot circuits"
+# is the most the menu can give the hot pairs at each minimum coverage c_min.
+sizes:
+  - {racks: 8,   switches: 4, seeds: 20, menus: [shift-rotated, random-4, random-16, random-64]}
+  - {racks: 24,  switches: 6, seeds: 20, menus: [shift-same, shift-rotated, random-6, random-24, random-96, random-384]}
+  - {racks: 108, switches: 6, seeds: 5,  menus: [shift-same, random-24, random-96, random-384]}
+patterns: [hotmatch, hotracks, derange]   # hotracks: n/8 disjoint rack pairs
+c_min: [1.0, 0.9, 0.75, 0.5, 0.0]
+ideal_r: [2, 3, 6]
+lp_racks: 24          # LP throughput bounds only at this size (seed 0)
