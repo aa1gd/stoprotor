@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="270" viewBox="0 0 780 270" font-family="Arial, Helvetica, sans-serif">
+<defs><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e2553f"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a9290"/></marker></defs>
+<rect width="780" height="270" fill="#ffffff"/>
+<path d="M95.0 144.0 C155.0 30 625.0 30 685.0 142.0" fill="none" stroke="#8a9290" stroke-width="4" stroke-dasharray="10 7" marker-end="url(#g)"/>
+<text x="390.0" y="44" text-anchor="middle" font-size="18" font-weight="bold" fill="#8a9290">direct: 1 hop</text>
+<line x1="144" y1="170" x2="341.0" y2="170" stroke="#e2553f" stroke-width="5" marker-end="url(#r)"/>
+<text x="242.5" y="156" text-anchor="middle" font-size="18" font-weight="bold" fill="#e2553f">hop 1</text>
+<line x1="439.0" y1="170" x2="636" y2="170" stroke="#e2553f" stroke-width="5" marker-end="url(#r)"/>
+<text x="537.5" y="156" text-anchor="middle" font-size="18" font-weight="bold" fill="#e2553f">hop 2</text>
+<rect x="50" y="148.0" width="90" height="44" rx="7" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="95.0" y="177" text-anchor="middle" font-size="19" font-weight="bold" fill="#14161a">R1</text>
+<text x="95.0" y="218.0" text-anchor="middle" font-size="16" fill="#14161a">source</text>
+<rect x="345.0" y="148.0" width="90" height="44" rx="7" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="390.0" y="177" text-anchor="middle" font-size="19" font-weight="bold" fill="#14161a">R2</text>
+<text x="390.0" y="218.0" text-anchor="middle" font-size="16" fill="#14161a">intermediate</text>
+<rect x="640" y="148.0" width="90" height="44" rx="7" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="685.0" y="177" text-anchor="middle" font-size="19" font-weight="bold" fill="#14161a">R3</text>
+<text x="685.0" y="218.0" text-anchor="middle" font-size="16" fill="#14161a">destination</text>
+</svg>

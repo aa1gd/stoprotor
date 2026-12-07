@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="320" viewBox="0 0 780 320" font-family="Arial, Helvetica, sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e2553f"/></marker></defs>
+<rect width="780" height="320" fill="#ffffff"/>
+<text x="390.0" y="26" text-anchor="middle" font-size="17" font-weight="bold" fill="#e2553f">Hot pairs</text>
+<line x1="100" y1="70" x2="680" y2="130" stroke="#e2553f" stroke-width="5" marker-end="url(#ar)"/>
+<line x1="100" y1="130" x2="680" y2="70" stroke="#e2553f" stroke-width="5" marker-end="url(#ar)"/>
+<line x1="100" y1="190" x2="680" y2="250" stroke="#e2553f" stroke-width="5" marker-end="url(#ar)"/>
+<line x1="100" y1="250" x2="680" y2="190" stroke="#e2553f" stroke-width="5" marker-end="url(#ar)"/>
+<text x="65.0" y="26" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">Racks</text>
+<rect x="30" y="52" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="65.0" y="76" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R1</text>
+<rect x="30" y="112" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="65.0" y="136" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R2</text>
+<rect x="30" y="172" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="65.0" y="196" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R3</text>
+<rect x="30" y="232" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="65.0" y="256" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R4</text>
+<text x="715.0" y="26" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">Racks</text>
+<rect x="680" y="52" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="715.0" y="76" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R1</text>
+<rect x="680" y="112" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="715.0" y="136" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R2</text>
+<rect x="680" y="172" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="715.0" y="196" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R3</text>
+<rect x="680" y="232" width="70" height="36" rx="6" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
+<text x="715.0" y="256" text-anchor="middle" font-size="17" font-weight="bold" fill="#14161a">R4</text>
+</svg>
