@@ -27,6 +27,13 @@ and raw results are submitted with the paper in a repository.
   scripts, and raw results can be found.
 
 ## Things focused on in Isabel's report
+- Tail analysis: implemented completion-based termination with a maximum-time safeguard and
+explicit tracking of unfinished flows, supporting fair comparisons between stopping policies
+between runs. Examined connectivity diagnostics for slow and incomplete cases, both including
+and excluding the stopped rotors, and ruled out disconnection itself as the reason for the delays.
+- Result validation: added targeted simulation cases which showed that a more conservative
+waiting rule (w2) reduced the FCT across a wider range of load points relative to the original
+configuration for the mixed workloads (datamining, webserach).
 
 ## Things focused on in Godwin's report
 - Visualization tools used to in the first stages of this project when
