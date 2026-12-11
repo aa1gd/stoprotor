@@ -23,6 +23,11 @@ and raw results are submitted with the paper in a repository.
 - Workloads chosen and why (DataMining, Shuffle, Websearch, and Elephant)
 - Reproduction of the key results of the RotorNet and Opera papers using our own
   simulation tools (include the reproduced graphs for both papers in an appendix)
+- StopRotor's Protocol including:
+  - Weighting weight (L < wW) and Leftover-Byte Threshold (L > X) results
+  - Hold awareness: avoid sending traffic through a route whose second hop is delayed by a currently held switch
+  - Held-circuit boosting: allow host to use up to its full NIC capacity on a currently held switch
+  - Bumping: allow a rotor switch with a higher “stopping score” to replace a currently held switch
 - A description of where in the GitHub repo the simulation configurations,
   scripts, and raw results can be found.
 
@@ -50,12 +55,3 @@ configuration for the mixed workloads (datamining, webserach).
     coming up
   - Use NEWPLAN.md (written by Godwin) as reference to see Godwin's reasoning
     when coming up with this approach
-
-### Things Isabel and Godwin should decide attribution to:
-- Weighting weight (L < wW) and Leftover-Byte Threshold (L > X) results
-- Hold awareness: avoid sending traffic through a route whose second hop is delayed by a currently held switch
-- Held-circuit boosting: allow host to use up to its full NIC capacity on a currently held switch
-- Bumping: allow a rotor switch with a higher “stopping score” to replace a currently held switch
-- Other things in PLAN.md section 5 not already covered. PLAN.md recorded our
-  attempts in this project
-
