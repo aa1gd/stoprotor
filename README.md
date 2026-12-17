@@ -1,18 +1,49 @@
 # StopRotor
 
-ELEN6488 Final Project (Fall 2026) — Godwin Duan & Isabel Song.
+ELEN6488 Optical Interconnects final project (Fall 2026), by Godwin Duan and Isabel Song.
+Public repository: https://github.com/aa1gd/stoprotor
 
-StopRotor is a demand-aware extension of the [Opera](docs/papers/Opera.pdf) optical datacenter
-network (itself built on [RotorNet](docs/papers/RotorNet.pdf)): when a large flow can't finish in one
-rotor slot, the rotor switch carrying it pauses until the flow completes, while other traffic uses
-Opera's always-available multi-hop expander paths. See the [proposal](docs/papers/StopRotor_Proposal.pdf).
+We reproduced [RotorNet](docs/papers/RotorNet.pdf) (SIGCOMM '17) and [Opera](docs/papers/Opera.pdf)
+(NSDI '20) in our own SST simulator, built a step-through visualizer for both, and then tested two
+demand-aware extensions that try to give hot rack pairs and long flows more direct bandwidth:
 
-- **Plan & progress:** [`PLAN.md`](PLAN.md)
-- **Progress log:** [`docs/progress-log.md`](docs/progress-log.md)
-- **Working conventions (for humans and Claude):** [`CLAUDE.md`](CLAUDE.md)
-- **Running the full-scale StopRotor simulations (Isabel):** read
-  [`docs/stoprotor-memo.md`](docs/stoprotor-memo.md), then follow the "Quick start" in
-  [`docs/stoprotor-runbook.md`](docs/stoprotor-runbook.md).
+- **StopRotor** holds a rotor switch on its current matching while bulk traffic for it remains,
+  with hold-aware RotorLB, held-circuit boosting and bumping. It is 10.9% faster than Opera on
+  elephants aligned with one matching, the same on random elephants and shuffle, and slower on
+  mixed Datamining/Websearch traffic.
+- **SeriesRotor** puts a selector rotor in series with each rotor so that one matching in the cycle
+  can follow the hot pairs, with a direct-wait RotorLB. A "programmable hot slot" variant gains
+  4–12% on hot matchings but loses on mispredicted traffic.
+
+## Reports and results
+
+| What | Where |
+|---|---|
+| Godwin's report (8 pages, IEEE) | [`docs/report/godwin/main.pdf`](docs/report/godwin/main.pdf) |
+| RotorNet and Opera reproductions, paper vs. ours | [`docs/results/rotornet.md`](docs/results/rotornet.md), [`docs/results/opera.md`](docs/results/opera.md) |
+| StopRotor full-scale evaluation | [`docs/results/stoprotor.md`](docs/results/stoprotor.md), raw archive in [`results/stoprotor/evaluation-20261206/`](results/stoprotor/evaluation-20261206/) |
+| SeriesRotor results | [`docs/results/seriesrotor.md`](docs/results/seriesrotor.md) |
+| Design notes | [`docs/design/`](docs/design/) |
+| Presentation slides | [`docs/Stoprotor Presentation.pptx`](docs/Stoprotor%20Presentation.pptx) |
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `sst/rotorsim/` | SST element library in C++ (racks, rotor switches, RotorLB, NDP, StopRotor controller, direct-wait) |
+| `tools/rotortools/` | Python package: topologies, schedules, workloads, experiment harnesses, analysis |
+| `configs/` | SST configuration scripts |
+| `experiments/<network>/<figure>/` | One `run.py` and `params.yaml` per reproduced figure or experiment |
+| `results/` | CSV summaries and plots written by the experiments |
+| `viz/` | The visualizer (static HTML/JS, no build step) and its teaching scenarios |
+| `tests/` | pytest, C++ unit and visualizer tests (`scripts/dev.sh test`) |
+| `docker/`, `scripts/` | The container image and the `dev.sh` / `dev.ps1` wrappers |
+
+Project process: [`PLAN.md`](PLAN.md) (plan and progress), [`docs/progress-log.md`](docs/progress-log.md),
+[`docs/decisions.md`](docs/decisions.md), [`docs/deviations.md`](docs/deviations.md), and
+[`CLAUDE.md`](CLAUDE.md) (working conventions). To run the full-scale StopRotor simulations, read
+[`docs/stoprotor-memo.md`](docs/stoprotor-memo.md), then follow the "Quick start" in
+[`docs/stoprotor-runbook.md`](docs/stoprotor-runbook.md).
 
 ## Setup
 

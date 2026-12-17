@@ -53,14 +53,14 @@ immediately, while bulk traffic still uses direct circuits.
 
 Both designs are demand-oblivious. When traffic is skewed, a rack's single circuit to its hot
 partner comes up only once per cycle, so the rack relays most bytes through intermediate racks
-(RotorLB, a form of Valiant load balancing \cite{valiant}). Every relayed byte crosses the
+(RotorLB, a form of Valiant load balancing). Every relayed byte crosses the
 network twice. Our project asks: \textbf{can we give hot pairs and long flows more direct
 traffic}, without giving up the rotor network's simplicity and its guarantees for all other
 traffic?
 
 This report covers the whole project, with emphasis on the author's own work:
 \begin{itemize}
-\item a simulator (\texttt{rotorsim}, an SST \cite{sst} element library in C++ with Python
+\item a simulator (\texttt{rotorsim}, an element library for the Structural Simulation Toolkit (SST) in C++ with Python
 tooling) that reproduces RotorNet's and Opera's key figures and is cross-validated against the
 authors' own simulator (Section~\ref{sec:method}, Appendix);
 \item a step-through visualizer for both networks, used to find where large flows lose
@@ -71,7 +71,7 @@ run by my partner (Sections~\ref{sec:stop}--\ref{sec:stopres});
 a direct-wait RotorLB (Section~\ref{sec:series}).
 \end{itemize}
 
-\section{Background: RotorNet and Opera}\label{sec:bg}
+\section{Background and related work: RotorNet and Opera}\label{sec:bg}
 \textbf{RotorNet.} $N_R$ racks need $N_R-1$ matchings for every pair to be connected once; these
 are spread over $N_{sw}$ rotor switches with $N_m=\lceil (N_R-1)/N_{sw}\rceil$ matchings each, and all
 switches reconfigure together every slot. RotorLB lets a rack offer its spare circuit capacity
@@ -84,7 +84,7 @@ small message whose circuit just passed waits up to a cycle.
 \textbf{Opera.} Opera's 648-host design has 108 racks, each with $u=6$ uplinks to six rotor
 switches holding 18 random matchings each. Only one switch reconfigures per slice
 (100\,\textmu s), so the other $u-1$ form an expander in every slice. Flows under 15\,MB are
-\emph{low latency}: they use NDP \cite{ndp} over the expander paths (at most 5 hops). Larger
+\emph{low latency}: they use the NDP transport over the expander paths (at most 5 hops). Larger
 flows (or flows tagged bulk) use RotorLB over direct circuits and pay at most one extra hop.
 The cycle is 108 slices (10.8\,ms). Opera reports path lengths comparable to a static expander
 (Fig.~4), that it supports 40\% Datamining load while a cost-equivalent 3:1 Clos and $u=7$
@@ -148,8 +148,8 @@ per circuit per slot (cheap 256-rack RotorNet sweeps); a packet mode models 1500
 Python package \texttt{rotortools} (about 4{,}800 lines) generates topologies, schedules and
 workloads, runs sweeps, and analyzes results, with pytest, C++ unit tests and Node tests for the
 visualizer. Everything runs in one container image (Podman on Fedora, Docker Desktop on
-Windows) with SST, the authors' opera-sim \cite{operasim} and RotorNet Matlab model
-\cite{rotornetsim} (under Octave) pinned by commit and checksum, so both partners run
+Windows) with SST, the authors' htsim-based opera-sim and RotorNet Matlab model
+(under Octave) pinned by commit and checksum, so both partners run
 identical toolchains. Following a laptop out-of-memory crash, every feature was first tested
 at 8 racks (RotorNet) or 8 racks/4 switches (Opera's Fig.~5), then 24 racks, then full scale.
 
@@ -189,8 +189,8 @@ with which we agree exactly per flow.
 
 \textbf{Workloads.} We use the workloads of the Opera paper plus synthetic elephants, chosen to
 span the cases where holding or stacking could help or hurt:
-\emph{Datamining} \cite{vl2} (mostly tiny flows, but 96\% of bytes in flows up to 1\,GB), which
-tests bulk service amid competing demand; \emph{Websearch} \cite{dctcp} (mid-size flows with
+\emph{Datamining} (mostly tiny flows, but 96\% of bytes in flows up to 1\,GB), which
+tests bulk service amid competing demand; \emph{Websearch} (mid-size flows with
 continuing arrivals), which tests adaptation and low-latency competition; a 100\,KB all-to-all
 \emph{Shuffle} tagged bulk (416{,}016 flows), uniform demand that needs rotation; and
 \emph{Elephants}, simultaneous 100\,MB transfers whose destinations are either aligned with one
@@ -418,17 +418,6 @@ rotor whose one matching is programmable, and B is set from the run's own traffi
 the mispredicted tests. We did not simulate insertion loss, power, or the electrical baselines
 ourselves (their FCTs come from the authors' published outputs).
 
-\section{Related work}
-Beyond RotorNet and Opera (Section~\ref{sec:bg}), Sirius \cite{sirius} uses nanosecond
-tunable lasers and gratings to build a flat demand-oblivious network with Valiant routing;
-our two-hop tax analysis applies to it as well. Cerberus \cite{cerberus} combines static,
-rotor and demand-aware switches and assigns traffic classes to them; our hybrid baseline, one
-static switch holding the hot matching beside five rotors, is close to its idea. Mars \cite{mars}
-studies the trade-off between degree and period in periodic reconfigurable networks, which is
-the $1/N_m$ ceiling of Eq.~\ref{eq:bound}: fewer matchings per switch is the real lever, and both
-of our designs pay for it in coverage or hardware. NDP \cite{ndp} provides the low-latency
-transport that Opera and our simulator use.
-
 \section{Conclusion and artifacts}
 We reproduced RotorNet and Opera in a cross-validated SST simulator and built a visualizer that
 showed where bulk traffic loses bandwidth. Two demand-aware extensions, holding a rotor
@@ -436,9 +425,14 @@ showed where bulk traffic loses bandwidth. Two demand-aware extensions, holding 
 best case (11\% and 12\%) but not on general traffic: a direct circuit given to a hot pair is
 taken from someone else, and RotorLB's two-hop routing is already a good use of the capacity
 that remains. The most promising direction is narrow: one programmable hot matching per rotor
-with direct-wait RotorLB and a fallback to Opera, plus NIC-aware boosting.
+with direct-wait RotorLB and a fallback to Opera, plus NIC-aware boosting. Future work will also
+test these designs on AI-training-like workloads, such as the ring and tree all-reduce of data-parallel
+training and the all-to-all exchanges of mixture-of-experts models. Their traffic is periodic and
+predictable, so it suits a schedule set ahead of time, as SeriesRotor's selector is.
 
-\textbf{Repository} \cite{stoprotorrepo}. Simulation configurations, scripts and raw results:
+\textbf{Repository.} All code, simulation configurations, scripts and raw results are public at
+\url{https://github.com/aa1gd/stoprotor}; its \texttt{README.md} explains how to build the container
+and rerun every figure. Where things are:
 {\raggedright
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item \texttt{sst/rotorsim/}: the C++ element library; the StopRotor controller and direct-wait

@@ -46,5 +46,6 @@ it and add your name and the date.
   her; tail analysis and the w2 validation are mentioned briefly, as REPORTPLAN asks.
 - **Title** ("Holding and Stacking Rotors: …") and the conclusion's recommendation
   (programmable hot slot + direct-wait + NIC-aware boost) are my choices; change freely.
-- The repository is private on GitHub: graders may need access, or attach the repo as a zip.
-- References: Cerberus and Mars details (venue/volume) were not checked against the papers.
+- Revised 2026-12-17 at Godwin's request: only the RotorNet and Opera papers are cited, the
+  related-work section was dropped (Section II now covers it), the repository section points to the
+  public GitHub repo, and the conclusion mentions future AI workloads (all-reduce, MoE all-to-all).
