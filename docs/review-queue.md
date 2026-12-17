@@ -39,3 +39,12 @@ it and add your name and the date.
 - **Fig 9 gap = 5-path vs 1-path topology:** confirmed with opera-sim itself (1.2–1.3×). Fine
   to present as "trend reproduced"?
 - **D15:** baselines come from published outputs, not re-runs.
+
+## ☐ P6.2 — Godwin's report draft (`docs/report/godwin/main.pdf`), written overnight 2026-12-16
+- Read the whole PDF; it is written in your voice ("my partner", "my small-scale runs").
+- **Credit split:** full-scale StopRotor numbers (Figs 3, 4) are Isabel's runs and are credited to
+  her; tail analysis and the w2 validation are mentioned briefly, as REPORTPLAN asks.
+- **Title** ("Holding and Stacking Rotors: …") and the conclusion's recommendation
+  (programmable hot slot + direct-wait + NIC-aware boost) are my choices; change freely.
+- The repository is private on GitHub: graders may need access, or attach the repo as a zip.
+- References: Cerberus and Mars details (venue/volume) were not checked against the papers.
