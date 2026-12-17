@@ -1,0 +1,494 @@
+\documentclass[conference,10pt]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\newcommand{\fct}{\mbox{FCT}}
+\def\UrlBreaks{\do\/\do-\do_}
+\setlength{\emergencystretch}{1.5em}
+
+\begin{document}
+
+\title{Holding and Stacking Rotors: Can a Rotor-Switched\\Datacenter Network Give Hot Pairs More Direct Bandwidth?}
+
+\author{\IEEEauthorblockN{Godwin Duan}
+\IEEEauthorblockA{ELEN6488 Optical Interconnects, Fall 2026, Columbia University\\
+Joint project with Isabel Song; this report emphasizes the author's own technical work}}
+
+\maketitle
+
+\begin{abstract}
+RotorNet and Opera connect racks through optical rotor switches that cycle through a fixed
+schedule of matchings, without any demand estimation. For skewed traffic they rely on two-hop
+(Valiant) routing, which costs up to half of the network's bandwidth. We ask whether a
+rotor network can give hot rack pairs and long flows more \emph{direct} bandwidth while
+keeping Opera's guarantees. We built an SST-based packet simulator that reproduces the key
+results of both papers and agrees with the authors' simulator to within 9\% for flows of
+10\,KB and up, and an interactive step-through visualizer that exposes where large flows lose
+bandwidth. We then designed two demand-aware extensions. \emph{StopRotor} holds a rotor switch on
+its current matching while bulk traffic for it remains, with hold-aware routing, held-circuit
+boosting and bumping. \emph{SeriesRotor} places a selector rotor in series with each fast rotor
+so that one matching in the cycle can follow the hot pairs, and adds a direct-wait variant of
+RotorLB. StopRotor is 10.9\% faster than Opera on elephants aligned with one matching, but
+neutral on random elephants and shuffle and 0--20\% slower on mixed workloads. SeriesRotor's
+selector menus never beat Opera; a narrower ``programmable hot slot'' with direct-wait gains
+4--12\% on hot matchings but loses on mispredicted traffic. The root cause is the same in both:
+Opera's RotorLB already uses most of the network's two-hop capacity, and every extra direct
+circuit for a hot pair removes one for someone else.
+\end{abstract}
+
+\section{Introduction}
+Optical circuit switches are cheaper and lower-power per bit than electrical packet switches,
+but they reconfigure slowly and connect each port to one other port at a time. RotorNet
+\cite{rotornet} avoids the control loop of demand-aware designs: each \emph{rotor switch}
+endlessly cycles through a fixed set of matchings, so every rack pair gets a direct circuit once
+per cycle. Opera \cite{opera} staggers the reconfigurations so that the switches that are up
+always form an expander graph, which carries latency-sensitive traffic over a few hops
+immediately, while bulk traffic still uses direct circuits.
+
+Both designs are demand-oblivious. When traffic is skewed, a rack's single circuit to its hot
+partner comes up only once per cycle, so the rack relays most bytes through intermediate racks
+(RotorLB, a form of Valiant load balancing \cite{valiant}). Every relayed byte crosses the
+network twice. Our project asks: \textbf{can we give hot pairs and long flows more direct
+traffic}, without giving up the rotor network's simplicity and its guarantees for all other
+traffic?
+
+This report covers the whole project, with emphasis on the author's own work:
+\begin{itemize}
+\item a simulator (\texttt{rotorsim}, an SST \cite{sst} element library in C++ with Python
+tooling) that reproduces RotorNet's and Opera's key figures and is cross-validated against the
+authors' own simulator (Section~\ref{sec:method}, Appendix);
+\item a step-through visualizer for both networks, used to find where large flows lose
+bandwidth (Section~\ref{sec:problem});
+\item the StopRotor protocol and its small-scale design study, with the full-scale evaluation
+run by my partner (Sections~\ref{sec:stop}--\ref{sec:stopres});
+\item SeriesRotor, two rotors in series, with a connectivity metric for duplicated matchings and
+a direct-wait RotorLB (Section~\ref{sec:series}).
+\end{itemize}
+
+\section{Background: RotorNet and Opera}\label{sec:bg}
+\textbf{RotorNet.} $N_R$ racks need $N_R-1$ matchings for every pair to be connected once; these
+are spread over $N_{sw}$ rotor switches with $N_m=\lceil (N_R-1)/N_{sw}\rceil$ matchings each, and all
+switches reconfigure together every slot. RotorLB lets a rack offer its spare circuit capacity
+to its current peers, which relay traffic one extra hop; relayed data is delivered within
+$N_m+1$ slots. RotorNet's main results are that RotorLB stays within a factor of two of an ideal
+packet switch for any traffic density (Fig.~8), the delivery bound (Fig.~9), and the per-rack
+buffering of a few hundred MB that two-hop relaying needs (Fig.~11). Its weakness is latency: a
+small message whose circuit just passed waits up to a cycle.
+
+\textbf{Opera.} Opera's 648-host design has 108 racks, each with $u=6$ uplinks to six rotor
+switches holding 18 random matchings each. Only one switch reconfigures per slice
+(100\,\textmu s), so the other $u-1$ form an expander in every slice. Flows under 15\,MB are
+\emph{low latency}: they use NDP \cite{ndp} over the expander paths (at most 5 hops). Larger
+flows (or flows tagged bulk) use RotorLB over direct circuits and pay at most one extra hop.
+The cycle is 108 slices (10.8\,ms). Opera reports path lengths comparable to a static expander
+(Fig.~4), that it supports 40\% Datamining load while a cost-equivalent 3:1 Clos and $u=7$
+expander saturate past 25\% (Fig.~7), up to $4\times$ their bandwidth on an all-to-all shuffle
+(Fig.~8), and a limit of about 10\% load for Websearch, where every byte is low latency (Fig.~9).
+
+\section{Problem: the two-hop tax}\label{sec:problem}
+The visualizer (Fig.~\ref{fig:viz}) makes the bottleneck concrete. In an 8-rack RotorNet where
+each rack sends only to its neighbor, one-hop routing uses one circuit per rack once per cycle,
+so throughput is $1/8$ and the traffic takes 8 slots to drain (a). RotorLB spreads the traffic
+over every circuit and finishes in 3 slots (b), but each relayed byte uses two circuits: peak
+throughput is 0.5, not 1. In the authors' 108-rack Opera, a direct circuit from rack 0 can be up to
+102 of 108 slices away; for rack 0 to rack 107 it is 98 slices (5.9\,ms) away, so a 20\,MB bulk
+flow moves only two-hop, through 16 intermediates in the first 16 slices (c). Even when the
+direct circuit is up (d), RotorLB lets a host use only $1/u$ of its NIC on any one circuit, so
+the 20\,MB queue drains slowly over its direct circuit.
+
+For a rack whose whole demand goes to hot partners that get $r$ direct circuits per cycle out of
+$N$ (Opera: $r=1$), the throughput bound is
+\begin{equation}
+\frac{r}{N} + \frac{1}{2}\left(1-\frac{r}{N}\right) = \frac{1}{2} + \frac{r}{2N},
+\label{eq:bound}
+\end{equation}
+so the most that more direct circuits ($r\le u$) can add is about $1/N_m$ relative to Opera.
+At full scale this is the 50\% tax: when every host sends a 100\,MB elephant to a partner rack
+along one matching (six flows per rack pair), Opera needs 182\,ms against an 80\,ms NIC-rate
+bound. Our two designs attack it in
+time (StopRotor: keep a useful circuit up longer) and in space (SeriesRotor: put more copies of
+the hot pairs into the schedule).
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[b]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{viz_rn_direct.png}\\[-1pt]{\footnotesize (a) RotorNet, one-hop only}\end{minipage}\hfill
+\begin{minipage}[b]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{viz_rn_rotorlb.png}\\[-1pt]{\footnotesize (b) Same demand, RotorLB}\end{minipage}\hfill
+\begin{minipage}[b]{0.235\textwidth}\centering
+\includegraphics[width=\linewidth]{viz_op108.png}\\[-1pt]{\footnotesize (c) Opera, authors' 108 racks}\end{minipage}\hfill
+\begin{minipage}[b]{0.235\textwidth}\centering
+\includegraphics[width=\linewidth]{viz_opF.png}\\[-1pt]{\footnotesize (d) Opera, 20\,MB bulk on a circuit}\end{minipage}
+\caption{Bulk-flow bottlenecks seen in our visualizer. Blue: direct; green: first hop of
+two-hop; black: low-latency packets; dashed amber: the switch reconfiguring at the end of the
+slice. (a) Each rack sends only to its neighbor: one busy circuit per rack, throughput $1/8$,
+8 slots to drain. (b) RotorLB relays through every peer (green): 3 slots, peak throughput 0.5.
+(c) Rack 0's direct circuit to rack 107 is 98 slices away, so its 20\,MB flow leaves only
+two-hop, while 100\,KB flows cross the expander in 2--5 hops. (d) Slice 6 of an 8-rack Opera:
+the 0--7 circuit is up (thin blue arrow), but a host may use only $1/u$ of its NIC on it, so
+the 20\,MB queue barely moves.}
+\label{fig:viz}
+\end{figure*}
+
+\section{Methodology}\label{sec:method}
+\textbf{Simulator.} We wrote \texttt{rotorsim}, an SST element library (about 5{,}000 lines of
+C++17) with components \texttt{Rack} (hosts, ToR queues, forwarding, RotorLB, NDP),
+\texttt{RotorSwitch} (bufferless; states active, reconfiguring, stopped) and a
+\texttt{RlbMaster} that runs Opera's centralized per-host RotorLB and, for StopRotor, the hold
+controller. RotorNet, Opera, StopRotor and SeriesRotor are \emph{parameter settings of the same
+code}, so every comparison uses identical transport and queues. A fluid mode moves one chunk
+per circuit per slot (cheap 256-rack RotorNet sweeps); a packet mode models 1500\,B packets,
+10\,Gb/s links, 12\,KB NDP queues with trimming, and low-latency priority over bulk. The
+Python package \texttt{rotortools} (about 4{,}800 lines) generates topologies, schedules and
+workloads, runs sweeps, and analyzes results, with pytest, C++ unit tests and Node tests for the
+visualizer. Everything runs in one container image (Podman on Fedora, Docker Desktop on
+Windows) with SST, the authors' opera-sim \cite{operasim} and RotorNet Matlab model
+\cite{rotornetsim} (under Octave) pinned by commit and checksum, so both partners run
+identical toolchains. Following a laptop out-of-memory crash, every feature was first tested
+at 8 racks (RotorNet) or 8 racks/4 switches (Opera's Fig.~5), then 24 racks, then full scale.
+
+\textbf{Validation.} Our RotorLB matches the authors' \texttt{RotorLB.m} on identical
+matchings and demands to within $7\times10^{-11}$ per cycle. On identical inputs (the authors'
+topology file and one Websearch flow file), our Opera agrees with opera-sim within 9\% in
+median and p99 FCT for every size bucket of 10\,KB and up, and bulk FCTs at 1\% load are
+identical to the microsecond; flows under 10\,KB are 17--20\% faster in ours because opera-sim
+adds a constant 2--4.5\,\textmu s. Our SST runs are 5--6$\times$ faster than opera-sim.
+Table~\ref{tab:repl} compares the reproduced figures with the papers; the plots are in the
+Appendix.
+
+\begin{table}[t]
+\caption{Reproduction of the papers' key results (paper $\rightarrow$ ours)}
+\label{tab:repl}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Figure & Quantity & Paper $\rightarrow$ ours \\
+\midrule
+RotorNet 8a & RotorLB minimum throughput & $\approx$0.57 $\rightarrow$ 0.561 \\
+RotorNet 8b & minimum at 256 racks & $\approx$0.5 $\rightarrow$ 0.505 \\
+RotorNet 9 & worst / mean delivery (slots) & $\le$9 / $\approx$3.65 $\rightarrow$ 9.000 / 3.82 \\
+RotorNet 11 & peak worst-case buffer & 350--400 $\rightarrow$ 361\,MB \\
+Opera 4 & paths $\le$3 hops & $\approx$0.65 $\rightarrow$ 0.643 \\
+Opera 7 & 1--15\,MB per-flow FCT ratio & median 0.98--1.00 \\
+Opera 8 & shuffle p99 FCT & 64.4 (pub.) $\rightarrow$ 64.3\,ms \\
+Opera 9 & Websearch, 5--10\% load & trend; p99 1.2--1.7$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The remaining gaps are explained: Opera's published Websearch runs used a 5-path topology
+file that is not public (with the same 1-path file, opera-sim lands on our results), and the
+published Datamining bulk files came from a different opera-sim build than the pinned commit,
+with which we agree exactly per flow.
+
+\textbf{Workloads.} We use the workloads of the Opera paper plus synthetic elephants, chosen to
+span the cases where holding or stacking could help or hurt:
+\emph{Datamining} \cite{vl2} (mostly tiny flows, but 96\% of bytes in flows up to 1\,GB), which
+tests bulk service amid competing demand; \emph{Websearch} \cite{dctcp} (mid-size flows with
+continuing arrivals), which tests adaptation and low-latency competition; a 100\,KB all-to-all
+\emph{Shuffle} tagged bulk (416{,}016 flows), uniform demand that needs rotation; and
+\emph{Elephants}, simultaneous 100\,MB transfers whose destinations are either aligned with one
+switch's matching (StopRotor's best case) or random, which isolate the effect of concentration.
+Bulk flows are those $\geq$15\,MB, as in Opera.
+
+\textbf{Visualizer.} The simulator writes a versioned JSON trace (schedule, per-slot transfers,
+queues, RotorLB offers and accepts, packets). The visualizer is a static HTML/JS/SVG page with no
+build step, which steps through a run slot by slot. It shows circuits per switch, transfers
+colored by kind, per-destination queues, the RotorLB negotiation, an Opera path tool, a
+connectivity panel that flags expander ``islands'', and FCT charts. Sixteen teaching scenarios
+(RotorNet 1--8, Opera A--H) carry guides whose numbers are checked by tests against the
+simulation. Stepping through them changed our plan: they showed that bulk in Opera rarely
+\emph{waits} for a cycle, because RotorLB spreads it immediately (Fig.~\ref{fig:viz}c), so what a
+hold can remove is the two-hop \emph{tax} under load, not waiting time.
+
+\section{StopRotor design}\label{sec:stop}
+StopRotor is Opera plus a controller that may keep a rotor switch on its current matching
+instead of reconfiguring, while bulk traffic for that matching remains (Fig.~\ref{fig:hold}).
+
+\textbf{Holds.} A hold keeps switch $s$ on its matching for exactly one more dwell ($u$ slices),
+starting where its reconfiguration would have begun; holding again extends it. Whole-dwell
+holds shift a switch's timeline by a multiple of $u$ slices, so it stays in its slot of Opera's
+offset rotation: two switches never reconfigure in the same slice, and RotorLB's timing
+arithmetic is unchanged. A switch's state is a pure function of its hold start times, so the
+switch, every rack and the controller each keep a copy and agree without further messages.
+
+\textbf{Decision rule.} One slice ahead of each switch's boundary, the controller (inside
+\texttt{RlbMaster}, which already sees every host's queues; idealized with 10\,\textmu s control
+latency) computes for the due switch $s$ the \emph{leftover} $L$, the bulk bytes queued for the
+pairs that $s$'s current matching connects (sum, or largest single flow), and the
+\emph{waiting} demand $W$, the bulk bytes queued for $s$'s other matchings, including relayed
+bytes. $s$ is eligible if $L>0$, $L\ge X$ and $L\ge wW$, and eligible switches are ranked by the
+stopping score $L-wW$. At most $n$ switches are held (by default $n\le u-3$, so at least three
+rotate and the expander survives). The proposal's four policies are settings of this one rule:
+naive ($n=1$, $X=w=0$), top-$n$, leftover threshold $X$, and waiting weight $w$.
+
+\textbf{Hold awareness.} My small-scale runs showed that holding a switch \emph{strands}
+relayed data: an intermediate holding bytes whose second hop is on one of the held switch's
+other matchings must wait for every hold. Holding one matching for a whole run finished
+\emph{no} flows (8{,}420 packets stuck). With hold awareness, RotorLB never relays through a
+rack whose second hop a hold delays, and data already stranded is moved back to the local queue
+and relayed again over a rotating switch.
+
+\textbf{Held-circuit boosting.} RotorLB caps each host at $1/u$ of its NIC per circuit, so a
+held circuit adds little. With boosting, a host may fill a held circuit up to its full NIC rate
+(relayed data first, then direct traffic shared by host, then new two-hop offers).
+
+\textbf{Bumping.} When all $n$ slots are full, a due switch with a higher stopping score
+replaces the weakest held switch, which is released at its own next boundary. Only one bump may
+be in progress at a time; without that rule a chain of bumps held every switch.
+
+\textbf{Routing during holds.} After a rack learns of the first hold, it computes low-latency
+routes by BFS on each slice's live graph (bit-identical to the static routes when nothing is
+held). With held circuits shared with low-latency traffic, mean path length stays at about 2.0
+hops at 24 racks for $0$--$5$ held switches; reserving them for bulk raises it to 2.1, 2.3, 2.9
+and 4.1 hops for $n=0$--3, and at $n=3$, 16\% of pairs lose their path.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{hold_schedule.pdf}
+\caption{A hold on an illustrative Opera schedule ($u=4$, 3 matchings per switch, dwell =
+4 slices). Gray ticks mark reconfigurations, offset by one slice. Rotor 2 is held on M0 for one
+extra dwell; its timeline shifts by a whole dwell, so still at most one switch reconfigures per
+slice.}
+\label{fig:hold}
+\end{figure}
+
+\section{StopRotor results}\label{sec:stopres}
+\textbf{Small scale (24 racks, $u=6$).} With plain RotorLB, no policy beat Opera: on one 20\,MB
+flow at 8 racks the naive rule took 24.9\,ms against Opera's 21.4\,ms, and on elephants aligned
+with one matching it was 15\% slower. The waiting rule ($w=1$) declined exactly the holds that
+strand data and matched Opera. Adding hold awareness and boosting made it win: one 20\,MB
+elephant per rack, aligned with one matching, finished in 21.96\,ms against 24.45\,ms
+(\textbf{$-$10\%}, p99 $-$14\%). Hold awareness alone removes stranding but gives no speed-up;
+boosting provides the gain. The naive rule got \emph{worse} with the changes (+17\%), because each
+of its holds stranded data that was then re-relayed 114{,}000--124{,}000 times. The result is
+still far from the 17\,ms line-rate bound: 47\% of bytes are still relayed, and the boosted host
+also keeps its $1/u$ shares on the other circuits, oversubscribing its NIC about $2\times$.
+
+\textbf{Full scale (108 racks, 648 hosts).} Isabel ran 90 full simulations at the settings
+chosen from the small-scale study (all with hold awareness and boosting except two reference
+configurations); Figs.~\ref{fig:sweep} and \ref{fig:all} are drawn from her committed tables.
+Raising the waiting weight helps every mixed workload (Fig.~\ref{fig:sweep}a): $w=2$ improves on
+$w=1$ by 5.5--9.1\% on Datamining and 1.2--6.0\% on Websearch, while the naive $w=0$ rule is
+26--60\% slower than Opera on all four. A 15\,MB leftover threshold $X$ without the waiting guard
+helps the aligned elephants but hurts the mixed workloads; two held switches are no better than
+one (worse on Websearch); three held switches without bumping are 1.6--3$\times$ slower and leave 14 Datamining
+flows of 1\,GB unfinished at the 2\,s cap (Fig.~\ref{fig:sweep}b). Across workloads
+(Fig.~\ref{fig:all}), StopRotor is \textbf{10.9\% faster} on aligned elephants (99.9 vs.
+112.1\,ms) and 3.2\% with six per rack, \emph{identical} to Opera on random elephants and
+shuffle (the waiting rule makes no holds), and 14--20\% slower on Datamining and $-$0.2 to +14\% on
+Websearch with $w=2$; only Websearch at 10\% reaches parity ($-$0.24\%). Isabel's tail analysis
+ruled out disconnection as the cause of the slow cases: the graph stayed connected; the losses
+come from queueing and from holds that serve one switch's pairs while traffic for its other
+matchings waits.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{stop_sweep.pdf}
+\caption{StopRotor knobs at full scale (mean bulk FCT relative to Opera, $<1$ is faster).
+(a) Waiting weight $w$ in the eligibility rule $L\ge wW$. (b) Leftover threshold $X$, the maximum
+number of held switches $n$, and bumping. ``Capped'': 14 flows unfinished at 2\,s.}
+\label{fig:sweep}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{stop_all.pdf}
+\caption{StopRotor ($n=1$, hold awareness and boosting) against Opera on every full-scale
+workload, with waiting weight 1 (headline) and 2 (best rule).}
+\label{fig:all}
+\end{figure}
+
+\textbf{Why the benefit is limited.} (1) RotorLB already uses nearly all of the network's
+two-hop capacity, so a longer direct circuit adds little unless many hosts line up behind it.
+(2) A switch's matching connects 54 pairs; holding it for one hot pair freezes 53 others and
+delays every pair waiting for its next matchings. (3) Holds help only when the hot pairs happen
+to fall on one matching: synthetic elephants placed on one matching gained 11\%; with random
+destinations the gain was 0\%. That last point motivated SeriesRotor: make the hot pairs fall on
+one matching by construction.
+
+\section{SeriesRotor: two rotors in series}\label{sec:series}
+\textbf{Idea.} Each of the $u$ uplinks passes through a \emph{unit} of two rotors in series
+(Fig.~\ref{fig:series}). The fast rotor A cycles through its $N_m$ matchings with Opera's timing.
+The selector rotor B, between the ToRs and A, has a menu of $K$ fixed settings; a setting is a
+relabeling $P_b$ of A's ports, so the unit shows the matchings $\{P_b^{-1}A_kP_b\}$. B is set once,
+before traffic starts, from historical traffic, so that one of A's matchings in one or more units
+resembles the hot pairs. Setting several units to the same hot matching stacks parallel direct
+circuits (up to $u$). The menu is large enough that the unit, over all settings, covers every
+pair; and one combination of settings, the \emph{Opera combination}, is a full factorization, so
+the selection can always fall back to Opera.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{seriesrotor-4x4.png}
+\caption{One SeriesRotor unit for 4 racks: selector rotor B (set once from traffic history)
+relabels the ports of fast rotor A, so A's fixed cycle of matchings includes one that follows
+the hot pairs.}
+\label{fig:series}
+\end{figure}
+
+\textbf{Menus and selection.} Menu M1 (``shift'') uses identical hardware with a cyclic
+factorization: factor $F_c$ pairs $i$ with $c-i \bmod N$, every A holds $F_0..F_{N_m-1}$, and B's
+settings are translations, which map $F_c$ to $F_{c+2a}$. Menu M2 (``random'') keeps Opera's
+switch $s$ as A and adds $K-1$ random relabelings ($K$ up to 384). The selection reads the
+predicted demand $D$ and maximizes the directly served demand $\sum_{ij}\min(D_{ij}, r_{ij}c)$,
+where $r_{ij}$ is the number of direct circuits per cycle for pair $(i,j)$ and $c$ is one
+circuit-dwell's capacity, subject to: direct coverage $\ge c_{min}$, every slice's expander
+connected, every pair reachable in two hops, and not all units on one setting. It searches
+exhaustively where possible (12{,}376 multisets at 24 racks), otherwise greedily, and falls back
+to the Opera combination unless another wins by a margin.
+
+\textbf{Measuring connectivity once B is set.} If all units share the hot setting, the network
+loses its all-pairs guarantee; if units choose unrelated settings, their matchings overlap at
+random and only $1-(1-1/u)^u\approx 66\%$ of pairs ever get a direct circuit (measured: 70\%,
+67\%, 66\% at 8, 24, 108 racks). We therefore replaced ``randomness'' by what Opera's randomness
+buys, all computed from the layout in seconds: \emph{direct coverage} (fraction of pairs with
+$\ge$1 direct circuit per cycle; Opera: 1), the Gini coefficient of circuits per pair (Opera:
+0), two-hop reachability, per-slice expander path lengths and disconnected slices, the hot
+circuits $r$, and LP throughput bounds for uniform, hot, and 20 random permutation demands.
+
+\textbf{Direct-wait RotorLB.} In Opera's RotorLB a host sends directly to whichever rack is
+connected now and offers everything else to intermediates, so a hot pair with several stacked
+circuits coming up soon still sends most bytes two-hop. With \texttt{direct\_wait}$=W$ slices,
+the host counts the circuits to each destination whose dwell starts within the next $W$
+slices (all stacked copies), holds back from two-hop what those circuits can carry for it, and
+offers only the excess to intermediates. $W=0$ is Opera; very large $W$ approaches direct-only
+routing. A second option keeps an intermediate from accepting bytes for a rack it has no circuit
+to, which otherwise stranded data whenever coverage fell below 1.
+
+\textbf{Hardware.} At Opera's size (108 racks, $u=6$), a selector on every unit doubles the
+rotor ports (1{,}296 vs.\ 648) and adds 648 fibers; selectors on two units cost $1.33\times$.
+Two switches in series also roughly double optical insertion loss. A \emph{hybrid} that
+replaces one rotor by a static switch holding the hot matching uses exactly Opera's ports, and
+an ``ideal hot slot'', one reprogrammable matching per rotor, would too.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{sr_tradeoff.pdf}
+\caption{Hot circuits per cycle (Opera $=1$) against direct coverage for a random hot
+matching, mean of 20 patterns drawn independently of the layout. Menus gain hot circuits only by
+giving up coverage; changing just one matching per unit (``ideal hot slot'', $r=2,3,6$) costs
+far less coverage.}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{sr_heatmap.pdf}
+\caption{SeriesRotor at 24 racks / 6 units, SST packet simulation: change in mean FCT of the hot
+flows (all flows for workloads without a hot set) relative to the mean of three Opera layout
+seeds, in percent (blue = faster). Opera's seeds differ by $\le$1\%. ``direct-wait $W$'' is in
+slices; one cycle is 24 slices.}
+\label{fig:heat}
+\end{figure*}
+
+\textbf{Results.} Graph analysis came first (Fig.~\ref{fig:tradeoff}). At $\ge$90\% coverage no
+menu finds anything better than the Opera combination at 24 or 108 racks: the selection falls
+back, and its FCTs are bit-identical to Opera's. Gaining hot circuits requires coverage
+holes: relabeling a whole unit changes all $N_m$ of its matchings and displaces about 63 pairs
+at 24 racks, while changing a single matching displaces 12. In SST (550 runs at 24 and 8 racks,
+each $\le$144\,s and 0.8\,GB, with zero drops), every menu that drops coverage is 16--128\%
+slower than Opera on hot workloads (Fig.~\ref{fig:heat}), because the coverage holes break the
+two-hop paths that carry about 75\% of hot bytes; holding the stacked units (StopRotor on top)
+makes the holes last longer and does not help. The narrower variants do work: an ideal hot slot
+on six units with direct-wait over one cycle is \textbf{12\% faster} on a hot matching with six
+5\,MB flows per rack, and the hybrid with direct-wait is 4--11\% faster on hot matchings with or
+without Datamining background. Direct-wait helps only where several direct circuits are coming;
+on plain Opera it is neutral at $W=24$, and a 240-slice window is up to 162\% slower, since hosts
+give up idle two-hop capacity to wait for circuits that are busy later. Single hot flows never
+gain: they are NIC-bound by the $1/u$ per-circuit share. And the wins are paid for elsewhere: the
+same layouts are 15--45\% slower on mispredicted, deranged or random-host traffic. Only two
+stacked copies with direct-wait (ideal $r=2$) stay within $\pm$5\% almost everywhere.
+
+\section{Limitations}
+Our controller is idealized: it sees every queue with 10\,\textmu s latency, as Opera's RotorLB
+master already assumes, and we did not model control-plane failures. Holds are whole dwells, so a
+switch resumes up to 600\,\textmu s after its traffic ends. Boosting does not yet reduce the host's
+shares on other circuits, so the NIC is oversubscribed. Our results come from fixed seeds and
+inputs, not confidence intervals; Opera's arrival windows for high-load Datamining are shorter
+than the authors' 10\,s, which biases bulk statistics low at 25--40\%. SeriesRotor was simulated
+only at 24 and 8 racks (108 racks by graph and LP analysis), the ``ideal hot slot'' assumes a
+rotor whose one matching is programmable, and B is set from the run's own traffic, except in
+the mispredicted tests. We did not simulate insertion loss, power, or the electrical baselines
+ourselves (their FCTs come from the authors' published outputs).
+
+\section{Related work}
+Beyond RotorNet and Opera (Section~\ref{sec:bg}), Sirius \cite{sirius} uses nanosecond
+tunable lasers and gratings to build a flat demand-oblivious network with Valiant routing;
+our two-hop tax analysis applies to it as well. Cerberus \cite{cerberus} combines static,
+rotor and demand-aware switches and assigns traffic classes to them; our hybrid baseline, one
+static switch holding the hot matching beside five rotors, is close to its idea. Mars \cite{mars}
+studies the trade-off between degree and period in periodic reconfigurable networks, which is
+the $1/N_m$ ceiling of Eq.~\ref{eq:bound}: fewer matchings per switch is the real lever, and both
+of our designs pay for it in coverage or hardware. NDP \cite{ndp} provides the low-latency
+transport that Opera and our simulator use.
+
+\section{Conclusion and artifacts}
+We reproduced RotorNet and Opera in a cross-validated SST simulator and built a visualizer that
+showed where bulk traffic loses bandwidth. Two demand-aware extensions, holding a rotor
+(StopRotor) and stacking hot matchings with a selector rotor (SeriesRotor), each win in their
+best case (11\% and 12\%) but not on general traffic: a direct circuit given to a hot pair is
+taken from someone else, and RotorLB's two-hop routing is already a good use of the capacity
+that remains. The most promising direction is narrow: one programmable hot matching per rotor
+with direct-wait RotorLB and a fallback to Opera, plus NIC-aware boosting.
+
+\textbf{Repository} \cite{stoprotorrepo}. Simulation configurations, scripts and raw results:
+{\raggedright
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \texttt{sst/rotorsim/}: the C++ element library; the StopRotor controller and direct-wait
+are in \texttt{rlbMasterComponent.cc} and \texttt{stopCore.cc}.
+\item \texttt{tools/rotortools/}: Python tooling; \texttt{seriesrotor.py} (menus, selection,
+connectivity metrics), \texttt{stopgraph.py} (connectivity under holds), \texttt{workloads.py}.
+\item \texttt{configs/}: SST configurations; \texttt{experiments/<network>/<fig>/run.py} and
+\texttt{params.yaml}: one script per figure, writing CSV and PNG to \texttt{results/}.
+\item \texttt{results/stoprotor/evaluation-20261206/}: full-scale tables, provenance, raw archive.
+\item \texttt{viz/}: the visualizer; \texttt{docs/results/}: paper-vs-ours reports;
+\texttt{docs/design/}: design notes; \texttt{docs/report/godwin/}: this report and its figure script.
+\item Everything runs through \texttt{scripts/dev.sh} (Linux) or \texttt{scripts\textbackslash dev.ps1} (Windows).
+\end{itemize}}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\appendix[Reproduced figures]
+Figs.~\ref{fig:app-rn}--\ref{fig:app-op79} show our reproductions; paper values are compared in
+Table~\ref{tab:repl} and in \texttt{docs/results/\{rotornet,opera\}.md}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.38\textwidth]{rotornet_fig8a.png}\hspace{0.04\textwidth}
+\includegraphics[width=0.38\textwidth]{rotornet_fig8b.png}\\[2pt]
+\includegraphics[width=0.38\textwidth]{rotornet_fig9a.png}\hspace{0.04\textwidth}
+\includegraphics[width=0.38\textwidth]{rotornet_fig11a.png}
+\caption{RotorNet reproductions with the authors' matchings: Fig.~8a (16 racks, RotorLB vs.\ our
+LP and one-hop), Fig.~8b (256 racks, minimum 0.505), Fig.~9a (two-hop delivery, worst case exactly
+$N_m+1=9$ slots) and Fig.~11a (per-rack buffer, peak 361\,MB).}
+\label{fig:app-rn}
+\vspace{6pt}
+\includegraphics[height=1.75in]{opera_fig4.png}\hspace{0.03\textwidth}
+\includegraphics[height=1.75in]{opera_xval.png}
+\caption{Opera Fig.~4 (path-length CDF of the 648-host networks; our generator equals the authors'
+file to 0.001) and cross-validation of our Opera against opera-sim on identical inputs (median and
+p99 FCT per size bucket).}
+\label{fig:app-op4}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{opera_fig7.png}\\[2pt]
+\includegraphics[width=\textwidth]{opera_fig9.png}\\[2pt]
+\includegraphics[width=0.6\textwidth]{opera_fig8.png}
+\caption{Opera Fig.~7 (Datamining, top) and Fig.~9 (Websearch, middle): our Opera next to the
+authors' published opera-sim outputs for Opera, the $u=7$ expander and the 3:1 Clos (99th-percentile
+FCT per flow size; mean at 1\% load). Bottom: Fig.~8, the 100\,KB shuffle (throughput over time and
+FCT CDF), Opera vs.\ the published static networks.}
+\label{fig:app-op79}
+\end{figure*}
+
+\end{document}

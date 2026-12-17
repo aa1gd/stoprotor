@@ -1068,3 +1068,18 @@ Format:
   - 7.3: h = 2 variant, gain-vs-r plot.
   - `host-f75` fallback: neither score falls back.
   - 7.4–7.6 wait for Godwin's review at the gate.
+
+## 2026-12-16 — P6.2 Godwin's 8-page report (IEEE two-column)
+- Author/session: Godwin (Claude Code), overnight while Godwin was away; written from
+  `REPORTPLAN.md`, `NEWPLAN.md`, `docs/results/*.md` and `docs/design/*.md`.
+- Added `docs/report/godwin/`: `main.tex`, `refs.bib`, the built `main.pdf` (8 pages including
+  figures, references and the appendix of reproduced RotorNet/Opera figures), a self-contained
+  `figures/` folder, and `make_figures.py` (plots regenerated in the container from committed
+  CSVs; no new simulation).
+- New figures: four cropped visualizer screenshots (RotorNet scenarios 2/3, Opera H/F) showing
+  the bulk-flow bottlenecks; a StopRotor hold-schedule illustration; waiting-weight and knob
+  sweeps and an all-workload summary from Isabel's `comparisons.csv`; a SeriesRotor
+  coverage-vs-hot-circuits trade-off and an FCT heatmap.
+- Evidence: `pdflatex`/`bibtex` build with no warnings; `pdfinfo` reports 8 pages.
+- Left over: Godwin's read-through; Isabel writes her own report. 6.2 stays unticked until both
+  reports are final.
