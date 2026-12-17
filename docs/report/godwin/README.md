@@ -7,7 +7,7 @@ report separately.
 | File | What it is |
 |---|---|
 | `main.tex` | The paper source |
-| `refs.bib` | References (RotorNet, Opera, SST, NDP, workloads, related work, repositories) |
+| `refs.bib` | References: the RotorNet and Opera papers only |
 | `IEEEtran.cls`, `IEEEtran.bst` | IEEE class and bibliography style (TeX Live copies, LPPL), so the folder builds anywhere |
 | `figures/` | Every figure the paper uses (the folder is self-contained, e.g. for Overleaf) |
 | `make_figures.py` | Regenerates the five plot PDFs in `figures/` from committed result tables (no simulation) |
